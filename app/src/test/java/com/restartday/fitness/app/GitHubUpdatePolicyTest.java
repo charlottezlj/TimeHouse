@@ -22,9 +22,9 @@ public final class GitHubUpdatePolicyTest {
         check(!GitHubUpdatePolicy.isNewer(2026100701L, 2026100701L), "Do not reinstall the same build");
         check(!GitHubUpdatePolicy.isNewer(2026091901L, 2026100701L), "Do not downgrade");
         check(!GitHubUpdatePolicy.isNewer(Long.MAX_VALUE, 1), "Reject version overflow");
-        URI api = URI.create("https://api.github.com/repos/charlotteamian/TimeHouse/releases/assets/123");
+        URI api = URI.create("https://api.github.com/repos/charlottezlj/TimeHouse/releases/assets/123");
         check(GitHubUpdatePolicy.isReleaseApi(api), "Recognise this public release asset API");
-        check(GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/charlotteamian/TimeHouse/releases/tags/latest-build")), "Recognise the fixed public release tag API");
+        check(GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/charlottezlj/TimeHouse/releases/tags/latest-build")), "Recognise the fixed public release tag API");
         check(!GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/other/project/releases/assets/1")), "Do not apply repository API headers to another repository");
         check(!GitHubUpdatePolicy.isReleaseApi(URI.create("https://release-assets.githubusercontent.com/path?signature=test")), "Do not apply API headers to signed asset URLs");
         check(!GitHubUpdatePolicy.isTrustedDownload(URI.create("http://api.github.com/path")), "Reject cleartext redirects");
@@ -33,9 +33,9 @@ public final class GitHubUpdatePolicyTest {
         check(!GitHubUpdatePolicy.isTrustedDownload(URI.create("https://api.github.com:8443/path")), "Reject alternate ports");
         check(GitHubUpdatePolicy.isTrustedDownload(URI.create("https://objects.githubusercontent.com/path")), "Allow GitHub asset CDN");
         check(GitHubUpdatePolicy.isTrustedDownload(URI.create("https://release-assets.githubusercontent.com/path?signature=test")), "Allow signed release asset redirects");
-        check(GitHubUpdatePolicy.isTrustedDownload(URI.create("https://github.com/charlotteamian/TimeHouse/releases/download/latest-build/update.json")), "Allow public browser asset redirects");
+        check(GitHubUpdatePolicy.isTrustedDownload(URI.create("https://github.com/charlottezlj/TimeHouse/releases/download/latest-build/update.json")), "Allow public browser asset redirects");
         check(!GitHubUpdatePolicy.isTrustedDownload(URI.create("https://evil.test/path")), "Reject untrusted HTTPS hosts");
-        check(!GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/charlotteamian/TimeHouse/releases-other/assets/1")), "Do not recognise lookalike API paths");
+        check(!GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/charlottezlj/TimeHouse/releases-other/assets/1")), "Do not recognise lookalike API paths");
         check(GitHubUpdatePolicy.httpError(404, null, null).contains("公开版本"), "Explain a missing public release without requesting credentials");
         check(GitHubUpdatePolicy.httpError(429, null, null).contains("过于频繁"), "Explain a public request rate limit");
         check(GitHubUpdatePolicy.httpError(403, "0", null).contains("过于频繁"), "Recognise exhausted anonymous API quota");

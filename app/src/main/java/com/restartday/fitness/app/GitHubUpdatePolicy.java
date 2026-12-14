@@ -7,7 +7,7 @@ import java.util.Set;
 
 /** Update checks shared by the network client and the plain Java tests. */
 final class GitHubUpdatePolicy {
-    static final String REPOSITORY = "charlotteamian/TimeHouse";
+    static final String REPOSITORY = "charlottezlj/TimeHouse";
     static final String PACKAGE_NAME = "com.restartday.fitness";
     static final String APK_NAME = "timehouse-debug.apk";
     static final String API_PREFIX = "/repos/" + REPOSITORY + "/releases/";

@@ -2,7 +2,7 @@
 
 一款用于日常锻炼与饮食记录的 Android 应用。安排训练、查看动作演示、跟随计时完成练习，再把训练与餐食记录留在一起。基础训练和记录功能可离线使用，AI 辅助按需开启。
 
-[下载 Android 安装包](https://github.com/charlotteamian/TimeHouse/releases/download/latest-build/timehouse-debug.apk) · [查看版本](https://github.com/charlotteamian/TimeHouse/releases/tag/latest-build) · [反馈问题](https://github.com/charlotteamian/TimeHouse/issues)
+[下载 Android 安装包](https://github.com/charlottezlj/TimeHouse/releases/download/latest-build/timehouse-debug.apk) · [查看版本](https://github.com/charlottezlj/TimeHouse/releases/tag/latest-build) · [反馈问题](https://github.com/charlottezlj/TimeHouse/issues)
 
 ## 主要功能
 
@@ -17,7 +17,7 @@
 
 支持 **Android 9 及以上**。
 
-1. [下载 APK](https://github.com/charlotteamian/TimeHouse/releases/download/latest-build/timehouse-debug.apk)，按手机提示安装；如系统询问，请允许当前下载来源安装应用。
+1. [下载 APK](https://github.com/charlottezlj/TimeHouse/releases/download/latest-build/timehouse-debug.apk)，按手机提示安装；如系统询问，请允许当前下载来源安装应用。
 2. 打开应用，在设置中选择可用器械与训练偏好。
 3. 从「今天」开始一次训练，或创建自己的动作组；在「记录」回顾训练，在「吃什么」管理饮食。
 
@@ -31,6 +31,6 @@ AI 辅助需要自行配置所选服务的 API 密钥，可用于训练推荐、
 
 ## 反馈与素材说明
 
-欢迎通过 [Issues](https://github.com/charlotteamian/TimeHouse/issues) 反馈问题或建议。
+欢迎通过 [Issues](https://github.com/charlottezlj/TimeHouse/issues) 反馈问题或建议。
 
 第三方数据与素材来源见 [第三方声明](THIRD_PARTY_NOTICES.md)。
