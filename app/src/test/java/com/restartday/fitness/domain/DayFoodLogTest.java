@@ -15,6 +15,8 @@ public final class DayFoodLogTest {
         test.manualEditsStayOutOfHistory();
         test.historyIsCappedButTotalsAreNot();
         test.restoreDoesNotDoubleCount();
+        test.notesAreNotZeroCalorieEstimates();
+        test.editAndCopyKeepOrderAndProtectTotals();
         System.out.println("DayFoodLogTest: all tests passed");
     }
 
@@ -153,6 +155,45 @@ public final class DayFoodLogTest {
         assertTrue(log.kcal() == 280 && log.grams(FoodGroup.GRAIN) == 60,
                 "重启后撤销仍应精确减回，实际 " + log.kcal() + " kcal / "
                         + log.grams(FoodGroup.GRAIN) + "g");
+    }
+
+    private void notesAreNotZeroCalorieEstimates() {
+        DayFoodLog log = new DayFoodLog();
+        assertTrue(!log.hasRecords(), "刚打开页面不能算记过餐");
+        FoodLogEntry note = FoodLogEntry.note("午餐", "番茄面", 11L);
+        log.record(note);
+        assertTrue(log.hasRecords() && !note.hasNutrition() && log.hasUnestimatedMeals(),
+                "文字记录应在回顾中出现，不应视作已估算");
+        assertTrue(note.mealSlot().equals("午餐") && note.summary().equals("未估算营养"),
+                "不应把未知营养显示成 0");
+        log.undo(0);
+        assertTrue(!log.hasRecords(), "取消唯一一笔后不计入饮食记录天数");
+        log.setGrams(FoodGroup.FRUIT, 100);
+        assertTrue(log.hasRecords(), "旧版手调记录也应保留");
+    }
+
+    private void editAndCopyKeepOrderAndProtectTotals() {
+        DayFoodLog log = new DayFoodLog();
+        FoodLogEntry legacy = new FoodLogEntry("原菜", 500, 10, 5,
+                java.util.Collections.singletonMap(FoodGroup.GRAIN, 60), "recipe", 22L);
+        assertTrue(legacy.mealSlot().isEmpty() && legacy.hasNutrition(), "旧档案没有餐次也可读取");
+        log.record(legacy);
+        FoodLogEntry copy = legacy.copyForMeal("晚餐", 35L);
+        log.record(copy);
+        log.setGrams(FoodGroup.GRAIN, 45);
+        assertTrue(log.edit(0, legacy, "早餐", "原菜"), "应可补记餐次");
+        FoodLogEntry edited = log.entries().get(0);
+        assertTrue(edited.epochMillis() == 22L && edited.mealSlot().equals("早餐")
+                && copy.epochMillis() == 35L && log.entries().get(1) == copy, "编辑不改变原有时间与顺序");
+        assertTrue(log.kcal() == 1000 && log.grams(FoodGroup.GRAIN) == 45 && log.recipeIds().size() == 2,
+                "仅改餐次时保留估算与手调数据，复制餐食仅计入一次");
+        assertTrue(!log.edit(0, legacy, "晚餐", "过期") && !log.edit(0, edited, "午餐", " "),
+                "过期或空白修改应被拒绝");
+        assertTrue(log.edit(0, edited, "午餐", "换一道") && log.kcal() == 500
+                && log.grams(FoodGroup.GRAIN) == 0 && log.recipeIds().size() == 1
+                && !log.entries().get(0).hasNutrition(), "改换食物不沿用原来的营养估算");
+        log.undo(0);
+        assertTrue(log.kcal() == 500 && log.entries().get(0) == copy, "再撤销不应重复扣减");
     }
 
     private static void assertTrue(boolean condition, String message) {

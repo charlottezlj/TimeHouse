@@ -139,15 +139,15 @@ import java.util.Random;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
-    private static final int BG = Color.rgb(246, 247, 242);
+    private static final int BG = Color.rgb(246, 246, 238);
     private static final int SURFACE = Color.WHITE;
-    private static final int INK = Color.rgb(31, 41, 37);
+    private static final int INK = Color.rgb(22, 58, 52);
     private static final int MUTED = Color.rgb(91, 104, 99);
-    private static final int GREEN = Color.rgb(47, 125, 98);
+    private static final int GREEN = Color.rgb(21, 92, 80);
     private static final int GREEN_SOFT = Color.rgb(219, 239, 229);
     private static final int CORAL = Color.rgb(195, 87, 67);
     private static final int BLUE = Color.rgb(49, 91, 133);
-    private static final int AMBER = Color.rgb(198, 149, 56);
+    private static final int AMBER = Color.rgb(144, 86, 21);
     private static final int LINE = Color.rgb(221, 226, 218);
 
     /** ISO 星期（1=周一）对应的中文名。 */
@@ -236,8 +236,11 @@ public final class MainActivity extends Activity {
     private final List<String> sessionResults = new ArrayList<String>();
     /** 与 sessionResults 平行的结构化结果 "动作id|组数|是否完成"。 */
     private final List<String> sessionStats = new ArrayList<String>();
+    // Index by position: a circuit can use the same exercise in multiple rounds.
+    private final Map<String, String> sessionActuals = new HashMap<>();
     private int sessionSetIndex;
     private boolean inRest;
+    private boolean waitBetweenSets;
 
     // —— 引导式训练的节拍与语音 ——
     /** 倒数几秒进入下一组。 */
@@ -279,13 +282,13 @@ public final class MainActivity extends Activity {
     private PainSeverity shoulderPain;
     private PainSeverity lowerBackPain;
     private PainSeverity kneePain;
-    private String currentTab = "training";
+    private String currentTab = "today";
     private String libraryFilter = "全部";
     private String libraryQuery = "";
-    private String libraryReviewFilter = "全部状态";
+    private String libraryReviewFilter = "已复核";
     private boolean reviewedOnly;
     private ExerciseReviewStore exerciseReviews;
-    private int libraryVisibleLimit = 60;
+    private int libraryVisibleLimit = 24;
     private String datasetLoadError = "";
     private String foodPreferenceText = "";
     private EditText foodPreferenceInput;
@@ -384,7 +387,7 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBackNavigation);
         }
-        renderTraining();
+        renderToday();
         String action = getIntent() == null ? null : getIntent().getAction();
         if ("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE".equals(action)
                 || Intent.ACTION_VIEW_PERMISSION_USAGE.equals(action)) {
@@ -402,12 +405,13 @@ public final class MainActivity extends Activity {
         if (inSession && sessionVisible) renderSession();
         // 手表配套 App 往往训练结束后几分钟才把数据推到健康连接，所以每次回到 App 补一次同步。
         retryPendingHeartRateSyncs();
-        if (refreshScheduleStatus()) {
-            saveState();
-            if ("training".equals(currentTab) && !inSession) {
-                renderTraining();
-            }
-        }
+        boolean changed = refreshScheduleStatus();
+        if (changed) saveState();
+        boolean newDay = !todayKey().equals(visibleDay);
+        if ("today".equals(currentTab) && (changed || newDay)) renderToday();
+        else if ("records".equals(currentTab) && newDay) renderRecords();
+        else if ("food".equals(currentTab) && !foodSubpage && newDay) renderFood();
+        else if (changed && "overview".equals(trainingPage)) renderTraining();
     }
 
     @Override
@@ -505,73 +509,194 @@ public final class MainActivity extends Activity {
     }
 
     /** A single next step, followed by actual history. Configuration lives one level deeper. */
+    private String visibleDay = "";
+    private int reviewLimit = 10;
+
+    private SharedPreferences lifePrefs() {
+        return getSharedPreferences("fitness_state", MODE_PRIVATE);
+    }
+
+    private WorkoutRoutine pinnedRoutine() {
+        String id = lifePrefs().getString("homeRoutine", "");
+        if (id.isEmpty()) return null;
+        try {
+            JSONArray saved = savedRoutines();
+            for (int i = 0; i < saved.length(); i++) {
+                JSONObject entry = saved.getJSONObject(i);
+                if (id.equals(entry.optString("id"))) return RoutineCodec.decode(entry, this::exerciseById);
+            }
+        } catch (Exception unavailable) {
+            // Missing exercises stay visible and repairable under 我的动作组.
+        }
+        return null;
+    }
+
+    private String sessionSignature(List<WorkoutItem> items) {
+        StringBuilder key = new StringBuilder(new java.util.TreeSet<>(equipment).toString())
+                .append('|').append(painSummary()).append('|').append(assessmentDate)
+                .append('|').append(assessment != null && assessment.medicalClearanceAdvised());
+        for (WorkoutItem item : items) {
+            key.append('|').append(item.exercise().id()).append('|').append(workoutItemLabel(item));
+        }
+        return key.toString();
+    }
+
+    private String sessionDuration(int minutes) {
+        return "约 " + (minutes + SessionTimeModel.WARMUP_ADVICE_MINUTES
+                + SessionTimeModel.COOLDOWN_ADVICE_MINUTES) + " 分钟";
+    }
+
+    private String sessionSplit(int minutes) {
+        return "热身 " + SessionTimeModel.WARMUP_ADVICE_MINUTES + " · 主课 " + minutes
+                + " · 放松 " + SessionTimeModel.COOLDOWN_ADVICE_MINUTES + " 分钟";
+    }
+
+    private Button mainAction(String label, View.OnClickListener action) {
+        Button target = button(label, Color.rgb(220, 243, 166), INK, action);
+        target.setMinHeight(dp(56));
+        target.setTextSize(17);
+        return target;
+    }
+
+    private void renderToday() {
+        currentTab = "today";
+        clear();
+        trainingPage = "home";
+        visibleDay = todayKey();
+        content.addView(title("今天", new SimpleDateFormat("M 月 d 日  EEEE", Locale.CHINA).format(new Date())));
+        boolean rest = !inSession && visibleDay.equals(lifePrefs().getString("restDay", ""));
+        boolean meals = lifePrefs().getBoolean("showMeals", true);
+        if (meals && rest) content.addView(homeMeals());
+        if (inSession || lifePrefs().getBoolean("showTraining", true)) {
+            if (rest) {
+                LinearLayout free = card();
+                free.addView(section("今天休息"));
+                free.addView(button("恢复今天的安排", GREEN_SOFT, GREEN, v -> setRestDay(false)), fullButton());
+                content.addView(free);
+            } else content.addView(homeTraining());
+        }
+        if (meals && !rest) content.addView(homeMeals());
+        if (isTrainingDayToday() || todayLog().hasRecords()) {
+            content.addView(button("查看今天的记录", SURFACE, GREEN, v -> renderRecords()), fullButton());
+        }
+        renderBottomNav();
+        scrollToTop();
+    }
+
+    private void setRestDay(boolean rest) {
+        lifePrefs().edit().putString("restDay", rest ? todayKey() : "").apply();
+        renderToday();
+    }
+
+    private LinearLayout homeMeals() {
+        LinearLayout block = card();
+        block.setBackground(bg(Color.rgb(255, 241, 220), dp(20), LINE, 0));
+        List<FoodLogEntry> entries = todayLog().entries();
+        block.addView(text(entries.isEmpty() ? "今天吃了什么？" : "今日饮食  ·  已记 " + entries.size() + " 笔",
+                19, Typeface.BOLD, Color.rgb(110, 61, 30)));
+        if (!entries.isEmpty()) {
+            TextView last = text(mealLabel(entries.get(entries.size() - 1)), 14, Typeface.NORMAL, INK);
+            last.setMaxLines(2);
+            last.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            block.addView(last);
+        }
+        block.addView(space(12));
+        block.addView(pair(button("＋ 记一餐", GREEN, Color.WHITE, v -> showMealNote()),
+                button("选下一餐", SURFACE, INK, v -> renderMealIdeas())));
+        return block;
+    }
+
+    private LinearLayout homeTraining() {
+        LinearLayout hero = card();
+        hero.setBackground(bg(Color.rgb(18, 76, 66), dp(22), GREEN, 0));
+        int soft = Color.rgb(204, 231, 215);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView sunrise = new ImageView(this);
+        sunrise.setImageResource(R.drawable.ic_daylight);
+        row.addView(sunrise, new LinearLayout.LayoutParams(dp(72), dp(60)));
+        hero.addView(row);
+        if (inSession) {
+            info.addView(text("已暂存  ·  第 " + (sessionSetIndex + 1) + " 组", 14, Typeface.BOLD, soft));
+            info.addView(text(activeItems.get(sessionIndex).exercise().name(), 22, Typeface.BOLD, Color.WHITE));
+            hero.addView(text("已练 " + formatDuration(workoutClock.elapsed(SystemClock.elapsedRealtime()) / 1000)
+                    + "  ·  暂停期间不计时", 14, Typeface.NORMAL, soft));
+            hero.addView(mainAction("继续训练", v -> resumeWorkout()), fullButton());
+            return hero;
+        }
+        boolean ready = currentPlan != null && !activeItems.isEmpty();
+        ScheduledSession scheduled = ready ? null : nextSessionToday();
+        if (!ready && scheduled == null && isTrainingDayToday()) {
+            info.addView(text("今日训练", 14, Typeface.BOLD, soft));
+            info.addView(text("已记录训练", 23, Typeface.BOLD, Color.WHITE));
+            hero.addView(mainAction("再安排一练", v -> renderTraining()), fullButton());
+            return hero;
+        }
+        WorkoutRoutine pinned = ready || scheduled != null ? null : pinnedRoutine();
+        List<WorkoutItem> items = ready ? activeItems : scheduled != null
+                ? scheduledItems(scheduled, program.phaseForWeek(scheduled.week()))
+                : pinned != null ? pinned.expand() : Collections.emptyList();
+        int minutes = items.isEmpty() ? quickMinutes : timeModel().sessionMinutes(items);
+        String name = ready ? currentPlan.title() : scheduled != null ? scheduled.focus().label()
+                : pinned != null ? pinned.name() : quickGentle ? "轻松短练" : "日常训练";
+        info.addView(text(name, 14, Typeface.BOLD, soft));
+        info.addView(text(sessionDuration(minutes), 26, Typeface.BOLD, Color.WHITE));
+        hero.addView(space(6));
+        hero.addView(text(sessionSplit(minutes), 14, Typeface.NORMAL, Color.WHITE));
+        hero.addView(space(10));
+        boolean familiar = !items.isEmpty() && (!ready || !currentPlan.isSafetyLimited())
+                && sessionSignature(items).equals(lifePrefs().getString("confirmedCourse", ""));
+        View.OnClickListener preview = v -> {
+            if (ready) renderWorkoutPreview();
+            else if (scheduled != null) startScheduledSession(scheduled);
+            else if (pinned != null) launchRoutine(pinned);
+            else generateQuickWorkout();
+        };
+        hero.addView(mainAction(familiar ? "开始训练" : "查看训练安排", v -> {
+            if (!familiar) { preview.onClick(v); return; }
+            if (!ready) preview.onClick(v);
+            if (currentPlan != null && !currentPlan.isSafetyLimited()
+                    && sessionSignature(items).equals(sessionSignature(activeItems))) startSession();
+        }), fullButton());
+        hero.addView(pair(button(familiar ? "查看安排" : "调整训练", Color.TRANSPARENT, soft,
+                        familiar ? preview : v -> renderTraining()),
+                button("今天休息", Color.TRANSPARENT, soft, v -> setRestDay(true))), fullButton());
+        return hero;
+    }
+
     private void renderTraining() {
         currentTab = "training";
         clear();
-        trainingPage = "home";
-        content.addView(title("时光屋", new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(new Date())));
-        content.addView(text("给自己一点时间", 28, Typeface.BOLD, INK));
-        content.addView(text("从今天能做到的开始。", 14, Typeface.NORMAL, MUTED));
-        content.addView(reviewScopeButton(this::renderTraining), fullButton());
-        content.addView(space(12));
-
+        trainingPage = "overview";
+        content.addView(title("训练", "课程、动作与计划"));
+        content.addView(pair(button("动作库", SURFACE, GREEN, v -> openLibrary()),
+                button("我的动作组", SURFACE, GREEN, v -> renderRoutines())));
+        content.addView(space(8));
         LinearLayout hero = card();
-        hero.setPadding(dp(22), dp(22), dp(22), dp(20));
-        hero.setBackground(bg(Color.rgb(27, 66, 55), dp(24), GREEN, 0));
-        final ScheduledSession today = nextSessionToday();
-        if (inSession) {
-            hero.addView(text("进度已保留", 12, Typeface.BOLD, Color.rgb(190, 221, 202)));
-            hero.addView(space(10));
-            hero.addView(text("接着上次，慢慢来", 25, Typeface.BOLD, Color.WHITE));
-            hero.addView(space(8));
-            hero.addView(text(activeItems.get(sessionIndex).exercise().name() + " · 第 "
-                    + (sessionSetIndex + 1) + " 组", 15, Typeface.NORMAL, Color.WHITE));
-            hero.addView(text("已练 " + formatDuration(workoutClock.elapsed(SystemClock.elapsedRealtime()) / 1000)
-                    + " · 暂停期间不计时", 13, Typeface.NORMAL, Color.rgb(200, 224, 210)));
-            hero.addView(space(18));
-            hero.addView(button("回到训练 →", Color.rgb(218, 241, 177), INK, v -> renderSession()), fullButton());
-        } else if (currentPlan != null && !activeItems.isEmpty()) {
-            hero.addView(text("你的课程已备好", 12, Typeface.BOLD, Color.rgb(190, 221, 202)));
-            hero.addView(space(10));
-            hero.addView(text("准备好了，就开始", 25, Typeface.BOLD, Color.WHITE));
-            hero.addView(space(8));
-            hero.addView(text(activeItems.size() + " 个动作 · 主课约 " + timeModel().sessionMinutes(activeItems)
-                    + " 分钟", 15, Typeface.NORMAL, Color.WHITE));
-            hero.addView(space(18));
-            hero.addView(button("查看课程 →", Color.rgb(218, 241, 177), INK, v -> renderWorkoutPreview()), fullButton());
-            hero.addView(button("重新安排", Color.TRANSPARENT, Color.WHITE, v -> {
+        hero.setBackground(bg(Color.rgb(18, 76, 66), dp(22), GREEN, 0));
+        if (inSession || (currentPlan != null && !activeItems.isEmpty())) {
+            hero.addView(text(inSession ? "训练已暂存" : "待开始", 14, Typeface.BOLD, Color.rgb(204, 231, 215)));
+            hero.addView(text(currentPlan.title(), 21, Typeface.BOLD, Color.WHITE));
+            hero.addView(text(sessionSplit(timeModel().sessionMinutes(activeItems)), 14, Typeface.NORMAL, Color.WHITE));
+            hero.addView(mainAction(inSession ? "继续训练" : "查看训练安排",
+                    v -> { if (inSession) resumeWorkout(); else renderWorkoutPreview(); }), fullButton());
+            if (!inSession) hero.addView(button("重新安排", Color.TRANSPARENT, Color.WHITE, v -> {
                 currentPlan = null;
                 activeItems.clear();
                 pendingProgramKey = "";
                 persistWorkoutDraft();
                 renderTraining();
             }), fullButton());
-        } else if (today != null) {
-            List<WorkoutItem> items = scheduledItems(today, program.phaseForWeek(today.week()));
-            hero.addView(text("今天的计划", 12, Typeface.BOLD, Color.rgb(190, 221, 202)));
-            hero.addView(space(10));
-            hero.addView(text(today.focus().label(), 28, Typeface.BOLD, Color.WHITE));
-            hero.addView(space(8));
-            hero.addView(text("第 " + today.week() + " 周 · " + items.size() + " 个动作 · 主课约 "
-                    + timeModel().sessionMinutes(items) + " 分钟", 14, Typeface.NORMAL, Color.WHITE));
-            hero.addView(space(18));
-            hero.addView(button("查看今日课程 →", Color.rgb(218, 241, 177), INK,
-                    v -> startScheduledSession(today)), fullButton());
-            hero.addView(button("今天只想短练一下", Color.TRANSPARENT, Color.WHITE,
-                    v -> generateQuickWorkout()), fullButton());
         } else {
-            hero.addView(text("今天，从一小步开始", 12, Typeface.BOLD, Color.rgb(190, 221, 202)));
-            hero.addView(space(8));
-            LinearLayout heading = new LinearLayout(this);
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            TextView minutes = text(String.valueOf(quickMinutes), 62, Typeface.BOLD, Color.WHITE);
-            heading.addView(minutes);
-            TextView unit = text("  分钟\n  主课时间预算", 13, Typeface.NORMAL, Color.rgb(200, 224, 210));
-            heading.addView(unit);
-            hero.addView(heading);
-            hero.addView(text(quickGentle ? "轻轻练，也算认真对待自己。" : "留一段时间，专心动一动。",
-                    15, Typeface.NORMAL, Color.WHITE));
-            hero.addView(space(14));
+            ScheduledSession next = nextSessionToday();
+            if (next != null) content.addView(button("今日计划 · " + next.focus().label(), GREEN_SOFT, GREEN,
+                    v -> startScheduledSession(next)), fullButton());
+            hero.addView(text("快速安排", 21, Typeface.BOLD, Color.WHITE));
+            hero.addView(text("选择主课时长，另留 7 分钟热身和放松", 13, Typeface.NORMAL, Color.rgb(204, 231, 215)));
+            hero.addView(space(12));
             LinearLayout times = new LinearLayout(this);
             int[] budgets = {8, 15, 25};
             for (int i = 0; i < budgets.length; i++) {
@@ -582,7 +707,7 @@ public final class MainActivity extends Activity {
                             saveState();
                             renderTraining();
                         });
-                choice.setSingleLine(true);
+                choice.setSingleLine(false);
                 choice.setTextSize(13);
                 choice.setMinWidth(0);
                 choice.setSelected(budget == quickMinutes);
@@ -592,14 +717,14 @@ public final class MainActivity extends Activity {
             }
             hero.addView(times);
             hero.addView(space(10));
-            Button intensityToggle = button(quickGentle ? "轻松模式 · 点此切换为日常强度" : "日常强度 · 点此切换为轻松模式",
+            Button intensityToggle = button(quickGentle ? "轻松模式 · 切换为日常" : "日常强度 · 切换为轻松",
                     Color.TRANSPARENT, Color.rgb(211, 233, 220), v -> {
                         quickGentle = !quickGentle;
                         quickIntensityOverride = quickGentle ? Intensity.LOW : Intensity.MEDIUM;
                         saveState();
                         renderTraining();
                     });
-            intensityToggle.setSingleLine(true);
+            intensityToggle.setSingleLine(false);
             intensityToggle.setTextSize(13);
             hero.addView(intensityToggle, fullButton());
             hero.addView(text(quickIntensityOverride == null
@@ -612,26 +737,22 @@ public final class MainActivity extends Activity {
                         saveState(); renderTraining();
                     }), fullButton());
             hero.addView(space(4));
-            hero.addView(button("为我安排这一练 →", Color.rgb(218, 241, 177), INK,
+            hero.addView(mainAction("为我安排这一练",
                     v -> generateQuickWorkout()), fullButton());
             hero.addView(space(8));
             hero.addView(text("按当前器械与伤痛设置安排 · 无需联网", 11, Typeface.NORMAL, Color.rgb(200, 224, 210)));
         }
         content.addView(hero);
-        content.addView(button("我的动作组 · 保存组合直接练", SURFACE, GREEN, v -> renderRoutines()), fullButton());
-        content.addView(weekFootprintCard());
         if (!inSession) {
-            LinearLayout links = new LinearLayout(this);
-            links.addView(button("自己安排", SURFACE, GREEN, v -> renderAdHocSetup()),
-                    new LinearLayout.LayoutParams(0, dp(52), 1));
-            links.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-            links.addView(button(program == null ? "建立周期计划" : "训练日历", SURFACE, GREEN, v -> {
-                if (program == null) {
-                    if (assessment == null) renderAssessmentForm(); else renderProgramSetup();
-                } else renderCalendar();
-            }), new LinearLayout.LayoutParams(0, dp(52), 1));
-            content.addView(links);
+            content.addView(pair(button("自己安排", SURFACE, GREEN, v -> renderAdHocSetup()),
+                    button(program == null ? "建立周期计划" : "训练日历", SURFACE, GREEN, v -> {
+                        if (program != null) renderCalendar();
+                        else if (assessment == null) renderAssessmentForm();
+                        else renderProgramSetup();
+                    })));
         }
+        content.addView(weekFootprintCard());
+        content.addView(button("器械与训练偏好", GREEN_SOFT, GREEN, v -> renderSettings()), fullButton());
         renderBottomNav();
         scrollToTop();
     }
@@ -645,7 +766,9 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams fullButton() {
-        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(8);
+        return params;
     }
 
     private void scrollToTop() {
@@ -656,6 +779,11 @@ public final class MainActivity extends Activity {
 
     private int recordedSets(SessionRecord record) {
         int total = 0;
+        // Older records may have manually restored counts but no exercise ID for the load ledger.
+        if (!record.details.isEmpty()) {
+            for (WorkoutEntry entry : record.details) total += Math.max(0, entry.completed);
+            if (total > 0 || record.itemStats.isEmpty()) return total;
+        }
         for (String stat : record.itemStats) {
             String[] parts = stat.split("\\|");
             if (parts.length > 1) {
@@ -773,16 +901,24 @@ public final class MainActivity extends Activity {
         clear();
         trainingPage = "preview";
         content.addView(title("这一练", "已按你的设置安排，准备好就开始"));
-        content.addView(button("‹ 回到今天", GREEN_SOFT, GREEN, v -> renderTraining()), fullButton());
+        content.addView(button("‹ 回到今天", GREEN_SOFT, GREEN, v -> renderToday()), fullButton());
         LinearLayout intro = card();
         intro.addView(text(currentPlan.title(), 22, Typeface.BOLD, INK));
         intro.addView(space(8));
-        intro.addView(text("主课约 " + timeModel().sessionMinutes(activeItems) + " 分钟 · " + activeItems.size() + " 个动作",
-                16, Typeface.BOLD, GREEN));
-        intro.addView(text("另留热身 " + SessionTimeModel.WARMUP_ADVICE_MINUTES + " 分钟、放松 "
-                + SessionTimeModel.COOLDOWN_ADVICE_MINUTES + " 分钟", 13, Typeface.NORMAL, MUTED));
+        if (!activeItems.isEmpty()) {
+            int minutes = timeModel().sessionMinutes(activeItems);
+            intro.addView(text(sessionDuration(minutes) + " · " + activeItems.size() + " 个动作", 18, Typeface.BOLD, GREEN));
+            intro.addView(text(sessionSplit(minutes) + "，只计时主课", 13, Typeface.NORMAL, MUTED));
+            LinkedHashSet<String> needed = new LinkedHashSet<>();
+            for (WorkoutItem item : activeItems) needed.add(equipmentLabel(item.exercise()));
+            intro.addView(text("器械 " + join(new ArrayList<>(needed)) + " · 伤痛 " + painSummary(), 13, Typeface.NORMAL, MUTED));
+        }
         intro.addView(space(12));
-        if (!activeItems.isEmpty()) intro.addView(button("开始这一练 →", GREEN, Color.WHITE, v -> startSession()), fullButton());
+        if (!activeItems.isEmpty()) {
+            Button start = button("开始这一练 →", GREEN, Color.WHITE, v -> startSession());
+            start.setMinHeight(dp(56));
+            intro.addView(start, fullButton());
+        }
         intro.addView(space(8));
         intro.addView(text(currentPlan.safetyMessage(), 12, Typeface.NORMAL,
                 currentPlan.isSafetyLimited() ? CORAL : MUTED));
@@ -828,7 +964,7 @@ public final class MainActivity extends Activity {
         trainingPage = "custom";
         content.addView(title("自己安排", "按部位、时间和今天的状态来练"));
         content.addView(reviewScopeButton(this::renderAdHocSetup), fullButton());
-        content.addView(button("‹ 回到今天", GREEN_SOFT, GREEN, v -> renderTraining()));
+        content.addView(button("‹ 回到今天", GREEN_SOFT, GREEN, v -> renderToday()));
         content.addView(button("编排并保存动作组", GREEN_SOFT, GREEN, v -> renderRoutines()), fullButton());
         content.addView(statusCard());
         content.addView(space(10));
@@ -966,7 +1102,7 @@ public final class MainActivity extends Activity {
         activeItems.clear();
         activeItems.addAll(plan.items());
         persistWorkoutDraft();
-        if ("training".equals(currentTab) && !inSession) {
+        if (("training".equals(currentTab) || "today".equals(currentTab)) && !inSession) {
             renderWorkoutPreview();
         }
     }
@@ -1310,14 +1446,40 @@ public final class MainActivity extends Activity {
         renderWorkoutPreview();
     }
 
+    private boolean checkSessionItems(List<WorkoutItem> items) {
+        if (!checkReviewedSelection(items) || !checkRequiredEquipmentSelection(items)) return false;
+        if (currentPlan != null && allowedDailyIntensity(currentPlan.intensity()) != currentPlan.intensity()) {
+            new AlertDialog.Builder(this).setTitle("请改为轻松训练")
+                    .setMessage("当前伤痛或评估设置已限制训练强度。"
+                            + (inSession ? "请先结束并保存已做的组数，再重新安排。" : "请返回训练页，按当前设置重新安排。"))
+                    .setPositiveButton("知道了", null).show();
+            return false;
+        }
+        Set<String> allowed = new HashSet<>();
+        for (Exercise e : engine().safeCandidates(inputBuilder("", true).includeUserUnverified(true).build())) allowed.add(e.id());
+        List<String> available = new ArrayList<>(equipment);
+        for (WorkoutItem item : items) {
+            if (!allowed.contains(item.exercise().id()) || !item.exercise().hasAvailableEquipment(available)) {
+                new AlertDialog.Builder(this).setTitle("请先调整训练")
+                        .setMessage(item.exercise().name() + " 与当前器械、伤痛或动作状态不符。"
+                                + (inSession ? "进度已保留，可跳过或结束训练。" : "请替换动作或重新安排。"))
+                        .setPositiveButton("知道了", null).show();
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void startSession() {
         if (inSession) { renderSession(); return; }
-        if (!checkReviewedSelection(activeItems)) return;
-        if (!checkRequiredEquipmentSelection(activeItems)) return;
         if (activeItems.isEmpty()) {
             Toast.makeText(this, "请先生成一套训练组合", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!checkSessionItems(activeItems)) return;
+        planGeneration++;
+        aiThinking = false;
+        lifePrefs().edit().putString("confirmedCourse", sessionSignature(activeItems)).remove("restDay").apply();
         inSession = true;
         sessionIndex = 0;
         exerciseRunning = false;
@@ -1330,8 +1492,9 @@ public final class MainActivity extends Activity {
         sessionHadPause = false;
         sessionResults.clear();
         sessionStats.clear();
+        sessionActuals.clear();
         voiceCues.begin();
-        renderSession();
+        startExercise();
     }
 
     /** 引导式训练的四个阶段。 */
@@ -1354,126 +1517,168 @@ public final class MainActivity extends Activity {
         trainingPage = "session";
         WorkoutItem item = activeItems.get(sessionIndex);
         Exercise exercise = item.exercise();
-        Prescription prescription = item.prescription();
-        int totalSets = Math.max(1, prescription.sets());
+        Prescription dose = item.prescription();
+        int total = Math.max(1, dose.sets());
         boolean paused = workoutClock.isPaused();
+        boolean rest = sessionPhase == SessionPhase.REST;
+        boolean hold = dose.kind() == Prescription.Kind.HOLD;
         long now = SystemClock.elapsedRealtime();
+        boolean compact = getResources().getConfiguration().screenHeightDp < 690
+                || getResources().getConfiguration().fontScale > 1.15f;
+        String heading = paused ? "已暂停" : rest ? (exerciseRunning ? "组间休息" : "换动作")
+                : sessionPhase == SessionPhase.WORK ? "正在跟练" : "准备跟练";
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(text(heading, 16, Typeface.BOLD, GREEN));
+        TextView order = text("动作 " + (sessionIndex + 1) + "/" + activeItems.size()
+                + (compact ? "\n第 " : "  ·  第 ") + (sessionSetIndex + 1) + "/" + total + " 组", 13, Typeface.NORMAL, MUTED);
+        order.setGravity(Gravity.CENTER);
+        top.addView(order, new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(button("更多", SURFACE, INK, v -> sessionMenu()), new LinearLayout.LayoutParams(dp(62), -2));
+        content.addView(top);
+        content.addView(space(8));
+        content.addView(progressBar((sessionIndex + sessionSetIndex / (float) total) / activeItems.size()));
+        content.addView(space(10));
+        content.addView(text(exercise.name(), compact ? 20 : 23, Typeface.BOLD, INK));
+        content.addView(space(8));
+        boolean reviewed = isReviewed(exercise);
+        View demo = reviewed ? mediaStrip(exercise, false)
+                : text("示范待复核，请从更多中跳过或结束训练。", 16, Typeface.BOLD, AMBER);
+        if (reviewed) demo.setOnClickListener(v -> { pauseWorkout(); renderSession(); showExerciseDetail(exercise); });
+        content.addView(demo, new LinearLayout.LayoutParams(-1, dp(compact ? 166 : 224)));
+        content.addView(space(10));
 
-        content.addView(title(paused ? "休息一下，没关系" : "专心这一组",
-                "动作 " + (sessionIndex + 1) + " / " + activeItems.size() + " · "
-                + (voiceEnabled ? "语音已开启" : "语音已关闭")));
-        content.addView(progressBar(sessionIndex / (float) activeItems.size()));
-        content.addView(space(12));
-        content.addView(text(exercise.name(), 26, Typeface.BOLD, INK));
-        content.addView(text(workoutItemLabel(item), 14, Typeface.NORMAL, MUTED));
-        content.addView(text(item.reason(), 14, Typeface.NORMAL, GREEN));
-
-        LinearLayout ctrl = card();
-        ctrl.setElevation(0);
+        LinearLayout metrics = new LinearLayout(this);
+        metrics.setGravity(Gravity.CENTER);
+        metrics.setPadding(dp(8), dp(10), dp(8), dp(10));
+        metrics.setBackground(bg(GREEN_SOFT, dp(16), GREEN_SOFT, 0));
+        String target = hold ? dose.holdSeconds() + " 秒" : dose.reps() + " 次";
+        if (dose.perSide() && !target.contains("侧")) target += " / 侧";
+        LinearLayout goal = new LinearLayout(this);
+        goal.setOrientation(LinearLayout.VERTICAL);
+        goal.setGravity(Gravity.CENTER);
+        goal.addView(text(rest ? "下一组" : "本组目标", 13, Typeface.NORMAL, MUTED));
+        goal.addView(text(target, compact ? 19 : 23, Typeface.BOLD, INK));
+        metrics.addView(goal, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout clock = new LinearLayout(this);
+        clock.setOrientation(LinearLayout.VERTICAL);
+        clock.setGravity(Gravity.CENTER);
+        boolean prepare = sessionPhase == SessionPhase.PREPARE;
+        clock.addView(text(prepare ? "准备倒数" : rest ? "剩余休息" :
+                sessionPhase == SessionPhase.COUNT_IN ? "倒数" : hold ? "剩余时间" : "本组用时",
+                13, Typeface.NORMAL, MUTED));
+        TextView value;
+        if (prepare) {
+            value = text(COUNT_IN_SECONDS + " 秒", 34, Typeface.BOLD, GREEN);
+        } else if (paused) {
+            value = text(formatDuration(workoutClock.phaseDuration() > 0
+                    ? (workoutClock.remaining(now) + 999) / 1000 : workoutClock.phaseElapsed(now) / 1000),
+                    34, Typeface.BOLD, INK);
+        } else if (sessionPhase == SessionPhase.WORK && !hold) {
+            setChronometer = new Chronometer(this);
+            setChronometer.setBase(now - workoutClock.phaseElapsed(now));
+            setChronometer.setTextColor(GREEN);
+            setChronometer.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            setChronometer.start();
+            value = setChronometer;
+        } else {
+            value = countdownView(rest ? BLUE : GREEN);
+        }
+        value.setTextSize(compact ? 32 : 38);
+        value.setGravity(Gravity.CENTER);
+        clock.addView(value);
+        metrics.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(metrics);
+        content.addView(space(10));
+        String hint = paused ? "进度已保留，暂停期间不计时。" :
+                rest ? (exerciseRunning && !waitBetweenSets ? "休息结束后自动倒数。" : "休息结束后等你确认。") :
+                sessionSetIndex + 1 < total ? "本组结束后休息 " + dose.restSeconds() + " 秒" :
+                sessionIndex + 1 < activeItems.size() ? "下一个 · " + activeItems.get(sessionIndex + 1).exercise().name() :
+                "本次最后一组，完成后自动保存。";
+        content.addView(text(hint, 14, Typeface.NORMAL, MUTED));
+        if (!item.weight().isEmpty()) content.addView(text("目标重量 · " + item.weight(), 15, Typeface.BOLD, INK));
+        if (sessionPhase == SessionPhase.WORK && !hold && reviewed) {
+            content.addView(button("填写实际次数与重量", SURFACE, GREEN, v -> logActualSet()), fullButton());
+        }
+        if (!exercise.instructions().isEmpty()) {
+            content.addView(space(8));
+            content.addView(text(exercise.instructions().get(0), 14, Typeface.NORMAL, INK));
+        }
         sessionChronometer = new Chronometer(this);
         sessionChronometer.setBase(now - workoutClock.elapsed(now));
-        sessionChronometer.setFormat("本次已练 %s");
+        sessionChronometer.setFormat("本次 %s  ·  " + (voiceEnabled ? "语音开" : "语音关"));
         sessionChronometer.setTextSize(13);
         sessionChronometer.setTextColor(MUTED);
-        sessionChronometer.setGravity(Gravity.CENTER);
         if (!paused) sessionChronometer.start();
-        ctrl.addView(sessionChronometer);
-        ctrl.addView(space(8));
-        TextView stage = text((sessionPhase == SessionPhase.REST ? (exerciseRunning ? "组间休息 · 接下来 " : "动作间休息 · 接下来 ") : "")
-                + "第 " + (sessionSetIndex + 1) + " / " + totalSets + " 组", 15, Typeface.BOLD, GREEN);
-        stage.setGravity(Gravity.CENTER);
-        ctrl.addView(stage);
+        content.addView(space(8));
+        content.addView(sessionChronometer);
+
+        bottomNav.removeAllViews();
         if (paused) {
-            TextView stopped = text(workoutClock.phaseDuration() > 0
-                    ? (int) Math.ceil(workoutClock.remaining(now) / 1000.0) + " 秒"
-                    : formatDuration(workoutClock.phaseElapsed(now) / 1000), 52, Typeface.BOLD, INK);
-            stopped.setGravity(Gravity.CENTER);
-            ctrl.addView(stopped);
-            ctrl.addView(text("进度已保存。离开或锁屏会暂停，准备好再继续。", 13, Typeface.NORMAL, MUTED));
-            ctrl.addView(space(12));
-            ctrl.addView(button("继续训练 →", GREEN, Color.WHITE, v -> resumeWorkout()), fullButton());
+            dockAction("暂存退出", false, v -> renderToday());
+            dockAction("继续训练", true, v -> resumeWorkout());
         } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            dockAction("暂停", false, v -> { pauseWorkout(); renderSession(); });
             switch (sessionPhase) {
                 case PREPARE:
-                    ctrl.addView(space(12));
-                    ctrl.addView(text(prescription.kind() == Prescription.Kind.HOLD
-                            ? "计时 " + prescription.holdSeconds() + " 秒" + (prescription.perSide() ? " / 侧" : "")
-                            : "目标 " + prescription.reps() + " 次" + (prescription.perSide() && !prescription.reps().contains("侧") ? " / 侧" : ""),
-                            26, Typeface.BOLD, INK));
-                    ctrl.addView(text("先看下方示范，开始后倒数三秒。", 13, Typeface.NORMAL, MUTED));
-                    ctrl.addView(space(12));
-                    ctrl.addView(button("准备好了，开始这一组", GREEN, Color.WHITE, v -> startExercise()), fullButton());
+                    dockAction("开始这组", true, v -> startExercise());
                     break;
                 case COUNT_IN:
-                    ctrl.addView(countdownView(GREEN));
-                    ctrl.addView(button("跳过倒数", GREEN_SOFT, GREEN, v -> beginWork()), fullButton());
+                    dockAction("跳过倒数", true, v -> beginWork());
                     break;
                 case WORK:
-                    if (prescription.kind() == Prescription.Kind.HOLD) {
-                        ctrl.addView(countdownView(GREEN));
-                    } else {
-                        setChronometer = new Chronometer(this);
-                        setChronometer.setBase(now - workoutClock.phaseElapsed(now));
-                        setChronometer.setTextSize(58);
-                        setChronometer.setTextColor(GREEN);
-                        setChronometer.setGravity(Gravity.CENTER);
-                        setChronometer.start();
-                        ctrl.addView(setChronometer);
-                    }
-                    ctrl.addView(button(sessionSetIndex + 1 >= totalSets ? "完成动作 ✓" : "完成本组，休息", GREEN,
-                            Color.WHITE, v -> completeSet()), fullButton());
+                    dockAction("完成本组", true, v -> completeSet());
                     break;
                 case REST:
-                    ctrl.addView(countdownView(BLUE));
-                    LinearLayout row = new LinearLayout(this);
-                    row.addView(button("+20 秒", GREEN_SOFT, GREEN, v -> {
+                    dockAction("+20 秒", false, v -> {
                         workoutClock.extendPhase(20000);
                         lastSpokenSecond = -1;
                         persistWorkoutDraft();
-                    }), new LinearLayout.LayoutParams(0, dp(52), 1));
-                    row.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-                    row.addView(button("休息好了", GREEN, Color.WHITE, v -> endRest()),
-                            new LinearLayout.LayoutParams(0, dp(52), 2));
-                    ctrl.addView(row);
+                    });
+                    dockAction("休息好了", true, v -> endRest());
                     break;
             }
-            ctrl.addView(space(8));
-            ctrl.addView(button("暂停一下", BG, INK, v -> { pauseWorkout(); renderSession(); }), fullButton());
         }
-        content.addView(ctrl);
-        content.addView(button("调整本动作安排", GREEN_SOFT, GREEN, v -> editActiveItem(sessionIndex)), fullButton());
-
-        LinearLayout demonstration = card();
-        demonstration.addView(text(reviewLabel(exercise), 13, Typeface.BOLD,
-                isReviewed(exercise) ? GREEN : AMBER));
-        demonstration.setElevation(0);
-        View demo = mediaStrip(exercise);
-        demo.setOnClickListener(v -> { pauseWorkout(); renderSession(); openMedia(exercise); });
-        demonstration.addView(demo);
-        if (!exercise.instructions().isEmpty()) {
-            demonstration.addView(space(10));
-            demonstration.addView(text(exercise.instructions().get(0), 14, Typeface.NORMAL, INK));
-        }
-        demonstration.addView(button("查看完整动作要点", BG, GREEN, v -> {
-            pauseWorkout();
-            renderSession();
-            showExerciseDetail(exercise);
-        }), fullButton());
-        content.addView(demonstration);
-        if (sessionIndex + 1 < activeItems.size()) content.addView(text("下一个 · "
-                + activeItems.get(sessionIndex + 1).exercise().name(), 14, Typeface.NORMAL, MUTED));
-        content.addView(button("跳过这个动作", BG, MUTED, v -> abandonExercise()), fullButton());
-        if (!paused) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        bottomNav.removeAllViews();
-        bottomNav.addView(button("暂存，回到今天", GREEN_SOFT, GREEN, v -> {
-            pauseWorkout(); renderTraining();
-        }), new LinearLayout.LayoutParams(0, dp(52), 1));
-        bottomNav.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        bottomNav.addView(button("结束并保存", SURFACE, MUTED, v -> confirmEndSession()),
-                new LinearLayout.LayoutParams(0, dp(52), 1));
         persistWorkoutDraft();
         if (!paused) startTicker();
         scrollToTop();
+    }
+
+    private void dockAction(String label, boolean primary, View.OnClickListener action) {
+        Button target = button(label, primary ? GREEN : GREEN_SOFT, primary ? Color.WHITE : GREEN, action);
+        target.setMinHeight(dp(56));
+        target.setTextSize(primary ? 17 : 15);
+        target.setMinWidth(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, primary ? 1.6f : 1f);
+        if (bottomNav.getChildCount() > 0) lp.leftMargin = dp(8);
+        bottomNav.addView(target, lp);
+    }
+
+    private void sessionMenu() {
+        pauseWorkout();
+        renderSession();
+        Exercise e = activeItems.get(sessionIndex).exercise();
+        String[] actions = {"查看示范与要点", "调整本动作安排", "跳过这个动作",
+                waitBetweenSets ? "组间休息后自动倒数" : "组间休息后等我确认", "暂存，回到今天", "结束并保存"};
+        new AlertDialog.Builder(this).setTitle("训练已暂停").setItems(actions, (dialog, which) -> {
+            switch (which) {
+                case 0:
+                    if (isReviewed(e)) showExerciseDetail(e);
+                    else Toast.makeText(this, "示范待复核", Toast.LENGTH_SHORT).show();
+                    break;
+                case 1: editActiveItem(sessionIndex); break;
+                case 2: abandonExercise(); break;
+                case 3:
+                    waitBetweenSets = !waitBetweenSets;
+                    getSharedPreferences("fitness_state", MODE_PRIVATE).edit()
+                            .putBoolean("waitBetweenSets", waitBetweenSets).apply();
+                    Toast.makeText(this, waitBetweenSets ? "组间休息后等你确认" : "组间休息后自动倒数", Toast.LENGTH_SHORT).show();
+                    break;
+                case 4: renderToday(); break;
+                case 5: confirmEndSession(); break;
+            }
+        }).setNegativeButton("返回", null).show();
     }
 
     private void pauseWorkout() {
@@ -1488,17 +1693,20 @@ public final class MainActivity extends Activity {
     }
 
     private void resumeWorkout() {
-        if (!checkReviewedSelection(activeItems.subList(sessionIndex, activeItems.size()))) return;
+        List<WorkoutItem> remaining = activeItems.subList(sessionIndex, activeItems.size());
+        if (!checkSessionItems(remaining)) {
+            renderSession();
+            return;
+        }
         workoutClock.resume(SystemClock.elapsedRealtime());
         voiceCues.begin();
-        if (sessionPhase == SessionPhase.REST && workoutClock.remaining(SystemClock.elapsedRealtime()) <= 0) endRest();
+        if (sessionPhase == SessionPhase.REST && workoutClock.remaining(SystemClock.elapsedRealtime()) <= 0) finishRestTimer();
         else renderSession();
     }
 
     private void startExercise() {
         exerciseRunning = true;
         inRest = false;
-        sessionSetIndex = 0;
         startCountIn();
     }
 
@@ -1530,6 +1738,35 @@ public final class MainActivity extends Activity {
         renderSession();
     }
 
+    private void logActualSet() {
+        if (!inSession || sessionPhase != SessionPhase.WORK) return;
+        pauseWorkout();
+        renderSession();
+        EditText actual = new EditText(this);
+        actual.setHint("例如  10 次，单只 5 kg");
+        actual.setContentDescription("实际次数与重量");
+        actual.setSingleLine(true);
+        actual.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(80)});
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("第 " + (sessionSetIndex + 1) + " 组 · 实际完成")
+                .setView(actual).setNegativeButton("取消", null)
+                .setPositiveButton("记录并完成本组", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String result = actual.getText().toString().trim();
+            if (result.isEmpty()) { actual.setError("请填写实际次数或重量"); return; }
+            if (!checkSessionItems(activeItems.subList(sessionIndex, activeItems.size()))) return;
+            String key = String.valueOf(sessionIndex);
+            String previous = sessionActuals.getOrDefault(key, "");
+            sessionActuals.put(key, previous + (previous.isEmpty() ? "" : "\n")
+                    + "第 " + (sessionSetIndex + 1) + " 组 · " + result);
+            dialog.dismiss();
+            workoutClock.resume(SystemClock.elapsedRealtime());
+            voiceCues.begin();
+            completeSet();
+        }));
+        dialog.show();
+    }
+
     private void completeSet() {
         if (!inSession || workoutClock.isPaused() || sessionPhase != SessionPhase.WORK) return;
         int totalSets = Math.max(1, activeItems.get(sessionIndex).prescription().sets());
@@ -1541,10 +1778,19 @@ public final class MainActivity extends Activity {
         inRest = true;
         sessionPhase = SessionPhase.REST;
         int restSeconds = Math.max(0, activeItems.get(sessionIndex).prescription().restSeconds());
-        if (restSeconds == 0) { startCountIn(); return; }
+        if (restSeconds == 0) { finishRestTimer(); return; }
         workoutClock.beginPhase(restSeconds * 1000L, SystemClock.elapsedRealtime());
         lastSpokenSecond = -1;
         voiceCues.rest();
+        renderSession();
+    }
+
+    private void finishRestTimer() {
+        if (exerciseRunning && !waitBetweenSets) { endRest(); return; }
+        inRest = false;
+        sessionPhase = SessionPhase.PREPARE;
+        workoutClock.beginPhase(0, SystemClock.elapsedRealtime());
+        voiceCues.next();
         renderSession();
     }
 
@@ -1615,7 +1861,7 @@ public final class MainActivity extends Activity {
                 completeSet();
                 break;
             case REST:
-                endRest();
+                finishRestTimer();
                 break;
             default:
                 break;
@@ -1631,7 +1877,8 @@ public final class MainActivity extends Activity {
 
     private void recordExerciseResult(String status) {
         Exercise exercise = activeItems.get(sessionIndex).exercise();
-        long seconds = exerciseRunning ? Math.max(0, workoutClock.elapsed(SystemClock.elapsedRealtime()) - exerciseStartedActiveMillis) / 1000 : 0;
+        boolean started = exerciseRunning && !(sessionPhase == SessionPhase.COUNT_IN && sessionSetIndex == 0);
+        long seconds = started ? Math.max(0, workoutClock.elapsed(SystemClock.elapsedRealtime()) - exerciseStartedActiveMillis) / 1000 : 0;
         int totalSets = Math.max(1, activeItems.get(sessionIndex).prescription().sets());
         String mark = "完成".equals(status) ? "✓ " : sessionSetIndex > 0 ? "◐ " : "○ ";
         String setsInfo = "";
@@ -1678,9 +1925,8 @@ public final class MainActivity extends Activity {
                 })
                 .setPositiveButton("继续下一个", (dialog, which) -> {
                     recordExerciseResult("放弃");
-                    workoutClock.resume(SystemClock.elapsedRealtime());
-                    voiceCues.begin();
                     advanceOrFinish();
+                    if (inSession) resumeWorkout();
                 })
                 .show();
     }
@@ -1718,6 +1964,18 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private String recordProgress(SessionRecord record) {
+        int total = 0;
+        for (WorkoutEntry entry : record.details) {
+            if (entry.dose == null) { total = 0; break; }
+            total += entry.dose.sets();
+        }
+        int done = recordedSets(record);
+        if (total > 0) return "已做 " + done + "/" + total + " 组" +
+                (done == total ? " · 已完成" : done == 0 ? " · 未完成" : " · 部分完成");
+        return done > 0 ? "已做 " + done + " 组" : "完成 " + record.done + "/" + record.total + " 个动作";
+    }
+
     private void finishSession() {
         if (!inSession) return;
         long totalSeconds = workoutClock.elapsed(SystemClock.elapsedRealtime()) / 1000;
@@ -1748,7 +2006,23 @@ public final class MainActivity extends Activity {
                 if (stat.length >= 3) { completed = Integer.parseInt(stat[1]); finished = "1".equals(stat[2]); }
             }
             saved.details.add(new WorkoutEntry(item.exercise().id(), item.exercise().name(), item.prescription(),
-                    completed, finished, item.restAfterSeconds(), item.weight(), lines.get(i)));
+                    completed, finished, item.restAfterSeconds(), item.weight(), lines.get(i),
+                    sessionActuals.getOrDefault(String.valueOf(i), "")));
+        }
+        if (recordedSets(saved) == 0) {
+            inSession = exerciseRunning = inRest = false;
+            sessionPhase = SessionPhase.PREPARE;
+            stopTicker();
+            voiceCues.end();
+            sessionStats.clear();
+            sessionResults.clear();
+            currentPlan = null;
+            pendingProgramKey = "";
+            activeItems.clear();
+            saveState();
+            Toast.makeText(this, "本次没有完成组数，未计入训练", Toast.LENGTH_SHORT).show();
+            renderToday();
+            return;
         }
         trainingRecords.add(0, saved);
         // 全部动作都做完了才用来校准节奏系数；中途放弃的会把系数带偏。
@@ -1789,35 +2063,21 @@ public final class MainActivity extends Activity {
         clear();
         trainingPage = "summary";
         content.addView(title("这一练，已收好", "训练记录已保存在本机"));
-        int sets = recordedSets(record);
         LinearLayout reward = card();
-        reward.setPadding(dp(24), dp(30), dp(24), dp(26));
-        reward.setBackground(bg(Color.rgb(27, 66, 55), dp(24), GREEN, 0));
-        TextView mark = text(sets > 0 ? "✓" : "·", 64, Typeface.BOLD, Color.rgb(218, 241, 177));
-        mark.setGravity(Gravity.CENTER);
-        reward.addView(mark);
-        TextView headline = text(sets > 0 ? "今天这一步，算数。" : "今天先到这里。", 26, Typeface.BOLD, Color.WHITE);
-        headline.setGravity(Gravity.CENTER);
-        reward.addView(headline);
-        reward.addView(space(10));
-        TextView note = text(sets > 0 ? "不用每次都练满。做过的每一组，都留下了。" : "准备过也没关系，下次从这里开始。",
-                14, Typeface.NORMAL, Color.rgb(200, 224, 210));
-        note.setGravity(Gravity.CENTER);
-        reward.addView(note);
-        reward.addView(space(24));
-        TextView numbers = text(record.duration + "   ·   " + sets + " 组", 32, Typeface.BOLD, Color.WHITE);
-        numbers.setGravity(Gravity.CENTER);
-        reward.addView(numbers);
-        TextView label = text("训练用时（不含暂停）    /    实际完成", 12, Typeface.NORMAL, Color.rgb(200, 224, 210));
-        label.setGravity(Gravity.CENTER);
-        reward.addView(label);
-        reward.addView(space(20));
-        for (String line : record.itemLines) reward.addView(text(line, 13, Typeface.NORMAL, Color.WHITE));
+        reward.setBackground(bg(Color.rgb(18, 75, 65), dp(20), GREEN, 0));
+        reward.addView(text(recordProgress(record), 23, Typeface.BOLD, Color.WHITE));
+        reward.addView(space(8));
+        reward.addView(text("本次用时 " + record.duration + " · 已扣除暂停", 14, Typeface.NORMAL, Color.rgb(215, 239, 222)));
+        for (WorkoutEntry entry : record.details) {
+            reward.addView(space(12));
+            reward.addView(text(entry.name + "　" + entry.completed + "/" + entry.dose.sets() + " 组", 15, Typeface.BOLD, Color.WHITE));
+            if (!entry.actual.isEmpty()) reward.addView(text(entry.actual, 14, Typeface.NORMAL, Color.WHITE));
+        }
         content.addView(reward);
-        content.addView(weekFootprintCard());
+        content.addView(button("查看今天的记录", GREEN_SOFT, GREEN, v -> renderRecords()), fullButton());
         content.addView(button("记一下今天的感受", GREEN_SOFT, GREEN, v -> showSessionFeedback(recordKey(record))), fullButton());
         content.addView(space(10));
-        content.addView(button("回到今天", GREEN, Color.WHITE, v -> renderTraining()), fullButton());
+        content.addView(button("回到今天", GREEN, Color.WHITE, v -> renderToday()), fullButton());
         renderBottomNav();
         scrollToTop();
         if (android.provider.Settings.Global.getFloat(getContentResolver(),
@@ -1878,7 +2138,7 @@ public final class MainActivity extends Activity {
         currentTab = "training";
         clear(); trainingPage = "routines";
         content.addView(title("我的动作组", "收藏自己的训练组合，按原顺序直接练"));
-        content.addView(button("‹ 回到今天", BG, GREEN, v -> renderTraining()), fullButton());
+        content.addView(button("‹ 回到今天", BG, GREEN, v -> renderToday()), fullButton());
         content.addView(space(8));
         content.addView(button("＋ 新建动作组", GREEN, Color.WHITE, v -> editRoutine(null)), fullButton());
         content.addView(space(8));
@@ -1898,6 +2158,11 @@ public final class MainActivity extends Activity {
                             + " · 约 " + timeModel().sessionMinutes(routine.expand()) + " 分钟", 14, Typeface.NORMAL, GREEN));
                     row.addView(text(routine.note(), 13, Typeface.NORMAL, MUTED));
                     row.addView(space(8));
+                    boolean pinned = routine.id().equals(lifePrefs().getString("homeRoutine", ""));
+                    row.addView(button(pinned ? "取消固定到今天" : "固定到今天", GREEN_SOFT, GREEN, v -> {
+                        lifePrefs().edit().putString("homeRoutine", pinned ? "" : routine.id()).apply();
+                        renderRoutines();
+                    }), fullButton());
                     row.addView(button("练这组 →", GREEN, Color.WHITE, v -> launchRoutine(routine)), fullButton());
                     row.addView(space(8));
                     row.addView(button("编辑动作组", GREEN_SOFT, GREEN, v -> editRoutine(routine)), fullButton());
@@ -2153,159 +2418,127 @@ public final class MainActivity extends Activity {
                 Collections.emptyList(), "个人编排 · 重量与训练量按你的保存值执行，可在动作组中调整。", false), false);
     }
 
+    private LinearLayout pair(Button left, Button right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(space(10));
+        row.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
+    }
+
+    private void openLibrary() {
+        libraryReviewFilter = "已复核";
+        libraryQuery = "";
+        libraryVisibleLimit = 24;
+        renderLibrary("全部");
+    }
+
+    private void libraryActions() {
+        List<String> choices = new ArrayList<>(Arrays.asList("管理全部动作", "筛选复核状态", "候选示范", "新增动作",
+                "我的动作组", "待确认 " + pendingShares.size()));
+        if (canDeleteCategory(libraryFilter)) choices.add("删除当前分类");
+        new AlertDialog.Builder(this).setTitle("动作库管理")
+                .setItems(choices.toArray(new String[0]), (dialog, index) -> {
+                    switch (index) {
+                        case 0: libraryReviewFilter = "全部状态"; libraryQuery = ""; renderLibrary("全部"); break;
+                        case 1: chooseReviewFilter(); break;
+                        case 2: MotionCandidates.show(this); break;
+                        case 3: showCustomForm(null); break;
+                        case 4: renderRoutines(); break;
+                        case 5: renderLibrary("待确认"); break;
+                        case 6: confirmDeleteCategory(libraryFilter); break;
+                    }
+                }).show();
+    }
+
+    private void chooseReviewFilter() {
+        String[] filters = {"已复核", "全部状态", "未复核", "待补图", "待修图", "待核逻辑"};
+        new AlertDialog.Builder(this).setTitle("复核状态").setItems(filters, (d, which) -> {
+            libraryReviewFilter = filters[which];
+            libraryVisibleLimit = 24;
+            renderLibrary("待确认".equals(libraryFilter) ? "全部" : libraryFilter);
+        }).show();
+    }
+
     private void renderLibrary(String filter) {
         currentTab = "library";
-        if (deletedCategories.contains(filter)) {
-            filter = "全部";
-        }
-        if (!filter.equals(libraryFilter)) {
-            libraryVisibleLimit = 60;
-        }
+        if (deletedCategories.contains(filter)) filter = "全部";
+        if (!filter.equals(libraryFilter)) libraryVisibleLimit = 24;
+        if ("我的动作".equals(filter) && !"我的动作".equals(libraryFilter)) libraryReviewFilter = "全部状态";
         libraryFilter = filter;
         clear();
-        content.addView(title("动作库", "共 " + (seedExercises.size() + datasetExercises.size())
-                + " 个默认动作·按部位分类"));
-        List<Exercise> inventory = allExercises();
-        int reviewedCount = 0;
-        for (Exercise e : inventory) if (isReviewed(e)) reviewedCount++;
-        content.addView(text("已复核 " + reviewedCount + " · 未复核 " + (inventory.size() - reviewedCount)
-                + " · 动态示范", 12, Typeface.BOLD, GREEN));
-        content.addView(button("复核筛选：" + libraryReviewFilter, GREEN_SOFT, GREEN, v -> {
-            String[] filters = {"全部状态", "已复核", "未复核", "待补图", "待修图", "待核逻辑"};
-            new AlertDialog.Builder(this).setTitle("筛选复核状态（可叠加部位和搜索）")
-                    .setItems(filters, (d, which) -> {
-                        libraryReviewFilter = filters[which]; libraryVisibleLimit = 60;
-                        renderLibrary(libraryFilter);
-                    }).show();
-        }), fullButton());
-        if (!exerciseReviews.loadError.isEmpty()) content.addView(text(exerciseReviews.loadError, 12, Typeface.NORMAL, CORAL));
-        content.addView(space(8));
-
-        content.addView(button("我的动作组", GREEN_SOFT, GREEN, v -> renderRoutines()), fullButton());
-        LinearLayout tools = new LinearLayout(this);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.addView(button("新增动作", GREEN, Color.WHITE, v -> showCustomForm(null)),
-                new LinearLayout.LayoutParams(0, dp(44), 1f));
-        tools.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        tools.addView(button("待确认 " + pendingShares.size(), CORAL, Color.WHITE, v -> renderLibrary("待确认")),
-                new LinearLayout.LayoutParams(0, dp(44), 1f));
-        content.addView(tools);
-        content.addView(space(8));
-
-        LinearLayout searchRow = new LinearLayout(this);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        final EditText search = new EditText(this);
-        search.setHint("搜索动作、肌群或器械");
-        search.setSingleLine(true);
-        search.setText(libraryQuery);
-        search.setSelection(search.getText().length());
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        searchRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        searchRow.addView(button("搜索", BLUE, Color.WHITE,
-                v -> applyLibrarySearch(search.getText().toString())),
-                new LinearLayout.LayoutParams(dp(70), dp(46)));
-        search.setOnEditorActionListener((view, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                applyLibrarySearch(search.getText().toString());
+        content.addView(title("动作库", "按动作、肌群或器械查找"));
+        content.addView(pair(button("分类 · " + libraryFilter, GREEN_SOFT, GREEN, v -> {
+            String[] labels = libraryCategories().toArray(new String[0]);
+            new AlertDialog.Builder(this).setTitle("选择分类").setItems(labels,
+                    (d, i) -> renderLibrary(labels[i])).show();
+        }), button("管理", SURFACE, GREEN, v -> libraryActions())));
+        content.addView(space(10));
+        if ("待确认".equals(filter)) {
+            addPendingShares(content);
+        } else {
+            EditText search = new EditText(this);
+            search.setHint("搜索动作或器械");
+            search.setSingleLine(true);
+            search.setText(libraryQuery);
+            search.setTextSize(15);
+            search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            search.setOnEditorActionListener((field, action, event) -> {
+                if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+                applyLibrarySearch(field.getText().toString());
                 return true;
+            });
+            LinearLayout query = new LinearLayout(this);
+            query.setGravity(Gravity.CENTER_VERTICAL);
+            query.addView(search, new LinearLayout.LayoutParams(0, dp(52), 1));
+            query.addView(space(8));
+            query.addView(button("搜索", GREEN, Color.WHITE, v -> applyLibrarySearch(search.getText().toString())));
+            content.addView(query);
+            if (!libraryQuery.isEmpty()) content.addView(button("清除搜索", SURFACE, GREEN, v -> applyLibrarySearch("")), fullButton());
+            if (!exerciseReviews.loadError.isEmpty()) content.addView(noteBox(exerciseReviews.loadError, CORAL));
+            if (!datasetLoadError.isEmpty()) content.addView(noteBox(datasetLoadError, CORAL));
+            List<Exercise> matches = new ArrayList<>();
+            for (Exercise e : allExercises()) {
+                if (matchesLibraryFilter(e) && matchesLibraryQuery(e) && matchesReviewFilter(e)) matches.add(e);
             }
-            return false;
-        });
-        content.addView(searchRow);
-        if (libraryQuery.length() > 0) {
-            TextView clearSearch = text("当前搜索：" + libraryQuery + "  × 清除", 12, Typeface.BOLD, BLUE);
-            clearSearch.setPadding(dp(4), dp(5), dp(4), dp(7));
-            clearSearch.setOnClickListener(v -> applyLibrarySearch(""));
-            content.addView(clearSearch);
-        } else {
-            content.addView(space(8));
-        }
-
-        LinearLayout pane = new LinearLayout(this);
-        pane.setOrientation(LinearLayout.HORIZONTAL);
-        // Fill the remaining viewport (ScrollView uses fillViewport), so the sidebar
-        // and grid get the full height and never get cut off by the bottom nav.
-        LinearLayout.LayoutParams paneParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        paneParams.setMargins(0, 0, 0, 0);
-        pane.setLayoutParams(paneParams);
-        pane.setMinimumHeight(dp(360));
-
-        ScrollView sideScroll = new ScrollView(this);
-        sideScroll.setVerticalScrollBarEnabled(false);
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        for (String category : libraryCategories()) {
-            side.addView(sidebarItem(category));
-        }
-        sideScroll.addView(side);
-        pane.addView(sideScroll, new LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.MATCH_PARENT));
-        pane.addView(space(8), new LinearLayout.LayoutParams(dp(8), ViewGroup.LayoutParams.MATCH_PARENT));
-
-        ScrollView rightScroll = new ScrollView(this);
-        rightScroll.setClipToPadding(false);
-        rightScroll.setClipChildren(false);
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setClipChildren(false);
-        right.setClipToPadding(false);
-        right.setPadding(dp(2), 0, dp(2), dp(8));
-        if ("待确认".equals(libraryFilter)) {
-            addPendingShares(right);
-        } else {
-            if (canDeleteCategory(libraryFilter)) {
-                right.addView(button("删除当前分类", Color.rgb(248, 235, 232), CORAL,
-                        v -> confirmDeleteCategory(libraryFilter)),
-                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-                right.addView(space(8));
+            List<String> available = new ArrayList<>(equipment);
+            matches.sort(java.util.Comparator.comparingInt(e -> (favoriteIds.contains(e.id()) ? 0 : 2)
+                    + (e.hasAvailableEquipment(available) ? 0 : 1)));
+            content.addView(button(libraryReviewFilter + " · " + matches.size() + " 项  ▾", Color.TRANSPARENT, GREEN,
+                    v -> chooseReviewFilter()), fullButton());
+            if (!"已复核".equals(libraryReviewFilter)) {
+                content.addView(noteBox("未复核动作仅供查阅。精简版未收录待修旧图，个人复核依赖这些图片时需重新添加示范并复核。", AMBER));
             }
-            List<Exercise> list = new ArrayList<Exercise>();
-            for (Exercise exercise : allExercises()) {
-                if (matchesLibraryFilter(exercise) && matchesLibraryQuery(exercise) && matchesReviewFilter(exercise)) {
-                    list.add(exercise);
-                }
-            }
-            if (datasetLoadError.length() > 0) {
-                right.addView(text("默认动作数据加载失败：" + datasetLoadError, 12, Typeface.NORMAL, CORAL));
-                right.addView(space(6));
-            }
-            if (list.isEmpty()) {
-                right.addView(text(libraryQuery.length() == 0 ? "这个分类还没有动作。"
-                        : "没有匹配的动作。", 14, Typeface.NORMAL, MUTED));
-            }
-            int visibleCount = Math.min(list.size(), libraryVisibleLimit);
-            if (!list.isEmpty()) {
-                right.addView(text("共 " + list.size() + " 个·当前显示 " + visibleCount + " 个",
-                        12, Typeface.NORMAL, MUTED));
-                right.addView(space(6));
-            }
-            for (int i = 0; i < visibleCount; i += 2) {
-                LinearLayout row = new LinearLayout(this);
+            if (matches.isEmpty()) content.addView(text("当前筛选下没有动作，可更换分类或复核状态。", 15, Typeface.NORMAL, MUTED));
+            for (int i = 0; i < Math.min(libraryVisibleLimit, matches.size()); i++) {
+                Exercise e = matches.get(i);
+                LinearLayout row = card();
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                addGridCell(row, list.get(i));
-                row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-                if (i + 1 < visibleCount) {
-                    addGridCell(row, list.get(i + 1));
-                } else {
-                    row.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-                }
-                right.addView(row);
-                right.addView(space(8));
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(10), dp(12), dp(10));
+                row.addView(imageThumb(e, 88), new LinearLayout.LayoutParams(dp(88), dp(88)));
+                row.addView(space(12));
+                LinearLayout labels = new LinearLayout(this);
+                labels.setOrientation(LinearLayout.VERTICAL);
+                labels.addView(text((favoriteIds.contains(e.id()) ? "♥ " : "") + e.name(), 16, Typeface.BOLD, INK));
+                labels.addView(space(6));
+                labels.addView(text(equipmentLabel(e) + " · " + join(e.targetRegions()), 13, Typeface.NORMAL, MUTED));
+                if (!isReviewed(e)) labels.addView(text("未复核", 13, Typeface.BOLD, AMBER));
+                row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+                row.setOnClickListener(v -> showExerciseDetail(e));
+                row.setOnLongClickListener(v -> { showExerciseActions(e); return true; });
+                content.addView(row);
             }
-            if (visibleCount < list.size()) {
-                int remaining = list.size() - visibleCount;
-                right.addView(button("再加载 " + Math.min(60, remaining) + " 个（剩余 " + remaining + "）",
-                        Color.rgb(236, 240, 234), INK, v -> {
-                            libraryVisibleLimit += 60;
-                            renderLibrary(libraryFilter);
-                        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-            }
+            if (matches.size() > libraryVisibleLimit) content.addView(button("显示更多动作", GREEN_SOFT, GREEN, v -> {
+                int y = mainScrollView.getScrollY();
+                libraryVisibleLimit += 24;
+                renderLibrary(libraryFilter);
+                mainScrollView.post(() -> mainScrollView.scrollTo(0, y));
+            }), fullButton());
         }
-        rightScroll.addView(right);
-        pane.addView(rightScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        content.addView(pane);
         renderBottomNav();
+        scrollToTop();
     }
 
     private List<String> libraryCategories() {
@@ -2321,52 +2554,6 @@ public final class MainActivity extends Activity {
         categories.add("我的动作");
         categories.add("待确认");
         return categories;
-    }
-
-    private View sidebarItem(final String category) {
-        boolean selected = category.equals(libraryFilter);
-        Button item = button(category, selected ? GREEN : SURFACE, selected ? Color.WHITE : MUTED,
-                v -> renderLibrary(category));
-        item.setTextSize(13);
-        if (canDeleteCategory(category)) {
-            item.setOnLongClickListener(v -> {
-                confirmDeleteCategory(category);
-                return true;
-            });
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        lp.setMargins(0, 0, 0, dp(6));
-        item.setLayoutParams(lp);
-        return item;
-    }
-
-    private void addGridCell(LinearLayout row, final Exercise exercise) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(bg(SURFACE, dp(14), SURFACE, 0));
-        card.setElevation(dp(2));
-        card.setPadding(dp(6), dp(6), dp(6), dp(8));
-        card.addView(imageThumb(exercise, 132));
-        card.addView(space(6));
-        TextView name = text(exercise.name(), 13, Typeface.BOLD, INK);
-        name.setGravity(Gravity.CENTER);
-        name.setMaxLines(2);
-        card.addView(name);
-        TextView reviewTag = text(reviewLabel(exercise), 11, Typeface.BOLD, isReviewed(exercise) ? GREEN : AMBER);
-        reviewTag.setGravity(Gravity.CENTER);
-        card.addView(reviewTag);
-        if (favoriteIds.contains(exercise.id())) {
-            TextView tag = text("♥", 12, Typeface.BOLD, HEART_RED);
-            tag.setGravity(Gravity.CENTER);
-            card.addView(tag);
-        }
-        card.setOnClickListener(v -> showExerciseDetail(exercise));
-        card.setOnLongClickListener(v -> {
-            showExerciseActions(exercise);
-            return true;
-        });
-        row.addView(card, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
     }
 
     private View imageThumb(final Exercise exercise, int heightDp) {
@@ -2408,21 +2595,12 @@ public final class MainActivity extends Activity {
                 loadThumbInto(image, media);
             }
         } else {
-            TextView missing = text(hasEffectiveMedia(exercise) ? "打开动作来源" : "暂无示范\n待补图", 13, Typeface.NORMAL, MUTED);
+            TextView missing = text(isPackagedMedia(media) ? "旧图未收录" : hasEffectiveMedia(exercise) ? "打开动作来源" : "待补图", 13, Typeface.NORMAL, MUTED);
             missing.setGravity(Gravity.CENTER);
             frame.addView(missing, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        TextView tag = text(exercise.targetRegions().isEmpty() ? "" : exercise.targetRegions().get(0),
-                10, Typeface.BOLD, GREEN);
-        tag.setPadding(dp(5), dp(2), dp(5), dp(2));
-        tag.setBackground(bg(GREEN_SOFT, dp(6), GREEN_SOFT, 0));
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.gravity = Gravity.TOP | Gravity.LEFT;
-        tlp.setMargins(dp(6), dp(5), 0, 0);
-        frame.addView(tag, tlp);
         return frame;
     }
 
@@ -3109,10 +3287,13 @@ public final class MainActivity extends Activity {
             JSONObject root = new JSONObject();
             root.put("app", "restartday-fitness");
             root.put("type", "records-backup");
-            root.put("version", 3);
+            root.put("version", 4);
             root.put("exportedAt", System.currentTimeMillis());
             root.put("records", recordsJson());
             root.put("recipes", recipesJson());
+            root.put("routines", savedRoutines());
+            root.put("favorites", new JSONArray(favoriteIds));
+            root.put("foodLogs", new JSONObject(foodLogsJson()));
             OutputStream out = getContentResolver().openOutputStream(uri);
             try {
                 out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -3120,7 +3301,7 @@ public final class MainActivity extends Activity {
                 out.close();
             }
             Toast.makeText(this, "已备份 " + trainingRecords.size() + " 条训练记录、"
-                    + recipes.size() + " 个菜谱", Toast.LENGTH_LONG).show();
+                    + recipes.size() + " 个菜谱及饮食记录", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "备份失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -3152,6 +3333,10 @@ public final class MainActivity extends Activity {
 
         JSONArray array = null;
         JSONArray recipeArray = null;
+        Map<String, DayFoodLog> importedFood = null;
+        JSONArray mergedRoutines = null;
+        Set<String> importedFavorites = new HashSet<>();
+        int routinesAdded = 0, unavailable = 0;
         try {
             if (text.startsWith("[")) {
                 array = new JSONArray(text);
@@ -3159,11 +3344,40 @@ public final class MainActivity extends Activity {
                 JSONObject root = new JSONObject(text);
                 array = root.optJSONArray("records");
                 recipeArray = root.optJSONArray("recipes");
+                if (root.has("foodLogs")) importedFood = decodeFoodLogs(root.getJSONObject("foodLogs"));
+                if (root.has("routines") || root.has("favorites")) {
+                    Map<String, Exercise> known = new HashMap<>();
+                    for (Exercise e : allExercises()) known.put(e.id(), e);
+                    if (root.has("routines")) {
+                        mergedRoutines = savedRoutines();
+                        Set<String> ids = new HashSet<>();
+                        for (int i = 0; i < mergedRoutines.length(); i++) ids.add(mergedRoutines.getJSONObject(i).getString("id"));
+                        JSONArray list = root.getJSONArray("routines");
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject data = list.getJSONObject(i);
+                            if (ids.contains(data.getString("id"))) continue;
+                            try {
+                                WorkoutRoutine routine = RoutineCodec.decode(data, known::get);
+                                mergedRoutines.put(RoutineCodec.encode(routine));
+                                ids.add(routine.id());
+                                routinesAdded++;
+                            } catch (IllegalArgumentException invalid) { unavailable++; }
+                        }
+                    }
+                    if (root.has("favorites")) {
+                        JSONArray stars = root.getJSONArray("favorites");
+                        for (int i = 0; i < stars.length(); i++) {
+                            String id = stars.getString(i);
+                            if (known.containsKey(id) && !favoriteIds.contains(id)) importedFavorites.add(id);
+                        }
+                    }
+                }
             }
-        } catch (Exception ignored) {
-            // Fall through to the error toast below.
+        } catch (Exception invalidBackup) {
+            Toast.makeText(this, "备份内容不完整，未导入任何数据", Toast.LENGTH_LONG).show();
+            return;
         }
-        if (array == null && recipeArray == null) {
+        if (array == null && recipeArray == null && importedFood == null && mergedRoutines == null && importedFavorites.isEmpty()) {
             Toast.makeText(this, "无法识别的备份格式，需要本 App 导出的 JSON 备份文件", Toast.LENGTH_LONG).show();
             return;
         }
@@ -3194,8 +3408,24 @@ public final class MainActivity extends Activity {
         }
 
         int recipesAdded = importRecipesFromJson(recipeArray);
+        if (routinesAdded > 0) lifePrefs().edit().putString("routinesV1", mergedRoutines.toString()).apply();
+        favoriteIds.addAll(importedFavorites);
 
-        if (added > 0 || recipesAdded > 0) {
+        // 当天的克数可能被手动修正，不能简单按条目重新累加或覆盖本机记录。
+        int daysAdded = 0, daysKept = 0;
+        if (importedFood != null) {
+            for (Map.Entry<String, DayFoodLog> entry : importedFood.entrySet()) {
+                DayFoodLog local = foodLogs.get(entry.getKey());
+                if (local != null && local.hasRecords()) {
+                    daysKept++;
+                } else {
+                    foodLogs.put(entry.getKey(), entry.getValue());
+                    daysAdded++;
+                }
+            }
+        }
+
+        if (added > 0 || recipesAdded > 0 || daysAdded > 0 || !importedFavorites.isEmpty()) {
             if (added > 0) {
                 Collections.sort(trainingRecords, (a, b) -> Long.compare(b.epochMillis, a.epochMillis));
             }
@@ -3216,13 +3446,23 @@ public final class MainActivity extends Activity {
             }
             message.append("导入 ").append(recipesAdded).append(" 个菜谱");
         }
+        if (routinesAdded + unavailable + importedFavorites.size() > 0) {
+            if (message.length() > 0) message.append(" · ");
+            message.append("新增动作组 ").append(routinesAdded).append(" 个，收藏 ").append(importedFavorites.size()).append(" 项");
+            if (unavailable > 0) message.append("，跳过缺少动作或不兼容的组合 ").append(unavailable).append(" 个");
+        }
+        if (daysAdded + daysKept > 0) {
+            if (message.length() > 0) message.append(" · ");
+            message.append("饮食新增 ").append(daysAdded).append(" 天");
+            if (daysKept > 0) message.append("，保留本机同日记录 ").append(daysKept).append(" 天");
+        }
         if (message.length() == 0) {
             message.append("文件里没有可导入的新内容");
         }
         Toast.makeText(this, message.toString(), Toast.LENGTH_LONG).show();
         if (added > 0) {
             renderRecords();
-        } else if (recipesAdded > 0) {
+        } else if (recipesAdded > 0 || daysAdded > 0) {
             renderFood();
         }
     }
@@ -3663,7 +3903,7 @@ public final class MainActivity extends Activity {
 
     private void applyLibrarySearch(String raw) {
         libraryQuery = raw == null ? "" : raw.trim();
-        libraryVisibleLimit = 60;
+        libraryVisibleLimit = 24;
         renderLibrary(libraryFilter);
     }
 
@@ -3693,63 +3933,100 @@ public final class MainActivity extends Activity {
         return false;
     }
 
-    private void renderRecords() {
-        currentTab = "records";
-        clear();
-        content.addView(title("记录", "训练用时与每个动作的完成情况"));
-        if (currentPlan != null && !activeItems.isEmpty()) {
-            LinearLayout current = card();
-            current.addView(section((inSession ? "已暂存 · " : "待开始 · ") + currentPlan.title()));
-            current.addView(text(inSession ? "已完成的组数与计时都已保留。" : "共 " + activeItems.size() + " 个动作，准备好即可开始。",
-                    14, Typeface.NORMAL, MUTED));
-            current.addView(space(10));
-            current.addView(button(inSession ? "回到训练 →" : "开始这一练 →", GREEN, Color.WHITE, v -> startSession()),
-                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-            content.addView(current);
-        }
-        if (!trainingRecords.isEmpty()) {
-            content.addView(statsCard());
-        }
-        content.addView(text("历史记录", 16, Typeface.BOLD, INK));
-        if (trainingRecords.isEmpty()) {
-            LinearLayout empty = card();
-            empty.addView(text("还没有训练记录。生成一套组合、点“开始训练”，结束后会自动保存用时和每个动作。", 14, Typeface.NORMAL, MUTED));
-            content.addView(empty);
-        } else {
-            for (int i = 0; i < trainingRecords.size(); i++) {
-                content.addView(recordCard(i, trainingRecords.get(i)));
-            }
-        }
-        renderBottomNav();
+    private String recordDay(SessionRecord record) {
+        if (record.epochMillis <= 0) return "";
+        return Instant.ofEpochMilli(record.epochMillis).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate().toString();
     }
 
-    private View statsCard() {
-        Calendar calendar = Calendar.getInstance();
-        calendar.setFirstDayOfWeek(Calendar.MONDAY);
-        calendar.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY);
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-        long weekStart = calendar.getTimeInMillis();
+    private String mealLabel(FoodLogEntry entry) {
+        return (entry.mealSlot().isEmpty() ? "" : entry.mealSlot() + " · ") + entry.label();
+    }
 
-        int weekCount = 0;
-        long weekSeconds = 0;
-        for (SessionRecord record : trainingRecords) {
-            if (record.epochMillis >= weekStart) {
-                weekCount++;
-                weekSeconds += durationSeconds(record.duration);
+    private View mealsOnDay(String key, DayFoodLog log) {
+        LinearLayout meals = card();
+        meals.setBackground(bg(Color.rgb(255, 241, 220), dp(16), LINE, 0));
+        meals.addView(text("饮食", 16, Typeface.BOLD, Color.rgb(110, 61, 30)));
+        for (FoodLogEntry entry : log.entries()) {
+            meals.addView(space(8));
+            meals.addView(text(mealLabel(entry), 16, Typeface.BOLD, INK));
+            meals.addView(text(entry.summary(), 13, Typeface.NORMAL, MUTED));
+        }
+        if (log.entries().isEmpty() && log.kcal() > 0) {
+            meals.addView(text("已估算 " + log.kcal() + " kcal", 14, Typeface.NORMAL, INK));
+        }
+        List<String> amounts = new ArrayList<>();
+        for (FoodGroup group : FoodGroup.values()) {
+            if (log.grams(group) > 0) amounts.add(group.label() + " " + log.grams(group) + "g");
+        }
+        if (log.waterMl() > 0) amounts.add("饮水 " + log.waterMl() + " ml");
+        if (!amounts.isEmpty()) meals.addView(text(join(amounts), 14, Typeface.NORMAL, INK));
+        if (key.equals(todayKey())) meals.addView(button("查看今日饮食", SURFACE, GREEN, v -> renderFood()), fullButton());
+        return meals;
+    }
+
+    private void renderRecords() {
+        boolean entering = !"records".equals(currentTab);
+        if (entering) reviewLimit = 10;
+        currentTab = "records";
+        clear();
+        visibleDay = todayKey();
+        content.addView(title("回顾", "按日期查看训练与饮食"));
+        Map<String, List<Integer>> dates = new java.util.TreeMap<>(Collections.reverseOrder());
+        String start = LocalDate.ofEpochDay(ProgramSchedule.startOfWeek(todayEpochDay())).toString();
+        Set<String> trainingDays = new HashSet<>();
+        int totalSets = 0, foodDays = 0;
+        long seconds = 0;
+        for (int i = 0; i < trainingRecords.size(); i++) {
+            SessionRecord record = trainingRecords.get(i);
+            String day = recordDay(record);
+            dates.computeIfAbsent(day, k -> new ArrayList<>()).add(i);
+            int sets = recordedSets(record);
+            if ((sets > 0 || record.done > 0) && day.compareTo(start) >= 0 && day.compareTo(visibleDay) <= 0) {
+                trainingDays.add(day);
+                totalSets += sets;
+                seconds += durationSeconds(record.duration);
             }
         }
-        LinearLayout card = card();
-        card.addView(smallLabel("本周"));
+        for (Map.Entry<String, DayFoodLog> e : foodLogs.entrySet()) {
+            if (!e.getValue().hasRecords()) continue;
+            String day = e.getKey();
+            dates.computeIfAbsent(day, k -> new ArrayList<>());
+            if (day.compareTo(start) >= 0 && day.compareTo(visibleDay) <= 0) foodDays++;
+        }
+        LinearLayout week = card();
+        week.addView(section("本周"));
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(statCell(String.valueOf(weekCount), "次训练"));
-        row.addView(statCell(formatDuration(weekSeconds), "总用时"));
-        row.addView(statCell(String.valueOf(trainingRecords.size()), "累计次数"));
-        card.addView(row);
-        return card;
+        row.addView(statCell("" + trainingDays.size(), "训练天数"));
+        row.addView(statCell("" + totalSets, "已做组数"));
+        row.addView(statCell("" + foodDays, "饮食天数"));
+        week.addView(row);
+        week.addView(space(10));
+        week.addView(text("本周训练 " + formatDuration(seconds) + "  ·  累计 " + trainingRecords.size() + " 条训练记录",
+                13, Typeface.NORMAL, MUTED));
+        content.addView(week);
+        if (inSession) content.addView(button("训练已暂存 · 继续训练", GREEN_SOFT, GREEN, v -> resumeWorkout()), fullButton());
+        if (dates.isEmpty()) {
+            content.addView(text("记下一餐或完成一组后，可以在这里回看。", 15, Typeface.NORMAL, MUTED));
+        }
+        int shown = 0;
+        for (Map.Entry<String, List<Integer>> date : dates.entrySet()) {
+            if (++shown > reviewLimit) {
+                content.addView(button("查看更早记录", GREEN_SOFT, GREEN, v -> {
+                    reviewLimit += 10;
+                    renderRecords();
+                }), fullButton());
+                break;
+            }
+            String key = date.getKey();
+            content.addView(space(12));
+            content.addView(section(key.isEmpty() ? "旧记录 · 日期不详" : key.equals(visibleDay) ? "今天  ·  " + key : key));
+            DayFoodLog meals = foodLogs.get(key);
+            if (meals != null && meals.hasRecords()) content.addView(mealsOnDay(key, meals));
+            for (int i : date.getValue()) content.addView(recordCard(i, trainingRecords.get(i)));
+        }
+        renderBottomNav();
+        if (entering) scrollToTop();
     }
 
     private View statCell(String value, String label) {
@@ -3784,7 +4061,7 @@ public final class MainActivity extends Activity {
             card.addView(text("训练用时：" + record.duration, 13, Typeface.BOLD, GREEN));
         }
         if (record.total > 0) {
-            card.addView(text("完成 " + record.done + "/" + record.total + " 个动作", 13, Typeface.NORMAL, MUTED));
+            card.addView(text(recordProgress(record), 15, Typeface.BOLD, GREEN));
         }
         if (record.hrAvg > 0) {
             card.addView(text("心率：平均 " + record.hrAvg + " · 最高 " + record.hrMax
@@ -3923,12 +4200,12 @@ public final class MainActivity extends Activity {
         if (names.length == 0) { Toast.makeText(this, "这条旧记录没有保存动作明细", Toast.LENGTH_LONG).show(); return; }
         new AlertDialog.Builder(this).setTitle("选择要修改的动作").setItems(names, (d, which) -> {
             WorkoutEntry entry = record.details.get(which);
-            WorkoutDoseEditor.show(this, entry.name, entry.dose, entry.restAfter, entry.weight, entry.completed, 1,
-                    (dose, after, weight, completed) -> {
+            WorkoutDoseEditor.showRecord(this, entry.name, entry.dose, entry.restAfter, entry.weight, entry.completed, 1, entry.actual,
+                    (dose, after, weight, completed, actual) -> {
                         int current = recordIndexByKey(key); if (current < 0) return;
                         SessionRecord old = trainingRecords.get(current);
                         List<WorkoutEntry> entries = new ArrayList<>(old.details);
-                        entries.set(which, new WorkoutEntry(entry.id, entry.name, dose, completed, completed == dose.sets(), after, weight, entry.original));
+                        entries.set(which, new WorkoutEntry(entry.id, entry.name, dose, completed, completed == dose.sets(), after, weight, entry.original, actual));
                         trainingRecords.set(current, recordCopy(old, old.note, entries)); saveState(); renderRecords();
                     });
         }).setNegativeButton("返回", null).show();
@@ -4071,6 +4348,19 @@ public final class MainActivity extends Activity {
         clear();
         content.addView(title("设置", "强度、体能评估、器械和伤痛"));
         content.addView(appUpdateCard());
+        content.addView(button("今天显示哪些内容", SURFACE, GREEN, v -> {
+            boolean[] selected = {lifePrefs().getBoolean("showTraining", true), lifePrefs().getBoolean("showMeals", true)};
+            new AlertDialog.Builder(this).setTitle("首页内容")
+                    .setMultiChoiceItems(new String[]{"训练", "饮食"}, selected, (d, i, checked) -> selected[i] = checked)
+                    .setNegativeButton("取消", null).setPositiveButton("保存", (d, i) -> {
+                        if (!selected[0] && !selected[1]) {
+                            Toast.makeText(this, "请至少保留一项，首页未更改", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        lifePrefs().edit().putBoolean("showTraining", selected[0]).putBoolean("showMeals", selected[1]).apply();
+                        renderToday();
+                    }).show();
+        }), fullButton());
         content.addView(reviewScopeButton(this::renderSettings), fullButton());
 
         LinearLayout intensityCard = card();
@@ -4168,7 +4458,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout backup = card();
         backup.addView(section("数据备份与迁移"));
-        backup.addView(text("训练记录和菜谱库都只保存在本机。JSON 备份文件会同时包含两者，可以在任何设备上重新导入（包括以后的 iOS 版），文本导出适合发给自己阅读留底。", 14, Typeface.NORMAL, MUTED));
+        backup.addView(text("备份包含训练、动作组、收藏、菜谱与每日饮食。导入时保留本机同日饮食和已有组合。自定义动作素材需单独保留。", 14, Typeface.NORMAL, MUTED));
         backup.addView(space(10));
         backup.addView(button("备份到文件（JSON，可导入）", BLUE, Color.WHITE, v -> startBackupExport()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
@@ -4415,7 +4705,7 @@ public final class MainActivity extends Activity {
     private View aiSettingsCard() {
         LinearLayout card = card();
         card.addView(section("AI 推荐（可选）"));
-        card.addView(text("开启后，「吃什么」会理解你当下的状态，支持库内挑选、联网菜谱、图片识别和链接解析；"
+        card.addView(text("开启后，「饮食」会理解你当下的状态，支持库内挑选、联网菜谱、图片识别和链接解析；"
                         + "训练推荐仍先在本地做安全过滤，AI 只在安全动作里挑选。",
                 14, Typeface.NORMAL, MUTED));
         card.addView(space(6));
@@ -4564,7 +4854,7 @@ public final class MainActivity extends Activity {
                 builder.append(" · 用时 ").append(record.duration);
             }
             if (record.total > 0) {
-                builder.append(" · 完成 ").append(record.done).append("/").append(record.total);
+                builder.append(" · ").append(recordProgress(record));
             }
             builder.append("\n");
             if (record.hrAvg > 0) {
@@ -4629,34 +4919,211 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void renderFood() {
+    private boolean foodSubpage;
+    private boolean mealIdeasVisible;
+    private static final String[] MEAL_SLOTS = {"早餐", "午餐", "晚餐", "加餐"};
+
+    private void enterFoodPage(boolean subpage) {
         currentTab = "food";
+        foodSubpage = subpage;
+        mealIdeasVisible = false;
         clear();
-        content.addView(title("吃什么", "先看今天缺什么，再决定吃什么"));
+    }
 
-        content.addView(nutritionSummaryCard());
+    private void renderFood() {
+        enterFoodPage(false);
+        visibleDay = todayKey();
+        clearRecommendation();
+        DayFoodLog log = todayLog();
+        content.addView(title("饮食", new SimpleDateFormat("M 月 d 日  EEEE", Locale.CHINA).format(new Date())));
+        LinearLayout today = card();
+        today.setElevation(0);
+        today.setBackground(bg(Color.rgb(255, 241, 220), dp(20), LINE, 0));
+        today.addView(text("今天的餐食", 14, Typeface.BOLD, Color.rgb(119, 68, 35)));
+        today.addView(space(6));
+        today.addView(text(log.entries().isEmpty() ? "今天吃了什么？"
+                : "已记 " + log.entries().size() + " 笔", 24, Typeface.BOLD, INK));
+        today.addView(space(14));
+        today.addView(button("＋ 记一餐", GREEN, Color.WHITE, v -> showMealNote()), fullButton());
+        today.addView(space(8));
+        today.addView(button("常吃与份量估算", SURFACE, GREEN, v -> renderQuickLog()), fullButton());
+        content.addView(today);
+        content.addView(space(8));
+        content.addView(button("下一餐吃什么  ·  菜谱库", GREEN_SOFT, GREEN, v -> renderMealIdeas()), fullButton());
+        content.addView(space(12));
+        if (!log.entries().isEmpty()) {
+            content.addView(committedEntriesBlock(log));
+            content.addView(space(8));
+        }
+        content.addView(button("营养目标与饮水", SURFACE, GREEN, v -> renderFoodTargets()), fullButton());
+        renderBottomNav();
+        scrollToTop();
+    }
+
+    private void renderFoodTargets() {
+        enterFoodPage(true);
+        content.addView(title("营养目标", "按需设置，不影响日常记餐"));
+        content.addView(button("‹ 返回饮食", GREEN_SOFT, GREEN, v -> renderFood()), fullButton());
         content.addView(space(10));
-        if (nutritionProfile != null && energyPlan != null) {
-            content.addView(todayFoodLogCard());
+        content.addView(nutritionSummaryCard());
+        if (nutritionProfile != null && energyPlan != null && pagodaTargets != null) {
             content.addView(space(10));
+            content.addView(todayFoodLogCard());
         }
+        renderBottomNav();
+        scrollToTop();
+    }
 
-        LinearLayout ask = card();
-        ask.addView(section("今天吃什么"));
-        ask.addView(space(4));
-        if (energyPlan != null && pagodaTargets != null) {
-            ask.addView(text(todayGap().summary(), 13, Typeface.BOLD, AMBER));
-            ask.addView(space(4));
-            ask.addView(text("推荐会按今日缺口、剩余热量和你现在的状态来挑。",
-                    12, Typeface.NORMAL, MUTED));
-            ask.addView(space(8));
-            ask.addView(mealSlotChips());
-            ask.addView(space(8));
-        } else {
-            ask.addView(text("先填营养档案，推荐才能按热量和宝塔缺口来挑，否则只能按口味。",
-                    12, Typeface.NORMAL, MUTED));
-            ask.addView(space(8));
+    private void showMealNote() {
+        editMealNote(-1, null);
+    }
+
+    /** 最近一次加上按出现频次排的常吃项，同名只展示最近一笔。 */
+    private List<FoodLogEntry> mealShortcuts() {
+        List<FoodLogEntry> history = new ArrayList<>();
+        Map<String, Integer> counts = new HashMap<>();
+        for (DayFoodLog day : foodLogs.values()) {
+            for (FoodLogEntry meal : day.entries()) {
+                history.add(meal);
+                counts.put(meal.label(), counts.getOrDefault(meal.label(), 0) + 1);
+            }
         }
+        history.sort((a, b) -> Long.compare(b.epochMillis(), a.epochMillis()));
+        Set<String> seen = new HashSet<>();
+        history.removeIf(entry -> !seen.add(entry.label()));
+        if (history.size() > 1) {
+            history.subList(1, history.size()).sort((a, b) ->
+                    Integer.compare(counts.get(b.label()), counts.get(a.label())));
+        }
+        return history.subList(0, Math.min(4, history.size()));
+    }
+
+    private void editMealNote(int index, FoodLogEntry original) {
+        final boolean editing = original != null;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), dp(12), dp(16), dp(8));
+        String initial = editing && !original.mealSlot().isEmpty() ? original.mealSlot() : currentMealSlot();
+        final String[] slot = {initial};
+        LinearLayout slots = new LinearLayout(this);
+        final List<Button> choices = new ArrayList<>();
+        for (String value : MEAL_SLOTS) {
+            Button choice = button(value, GREEN_SOFT, GREEN, v -> {
+                slot[0] = value;
+                for (Button option : choices) {
+                    option.setSelected(option == v);
+                    styleChip(option, option == v);
+                }
+            });
+            choice.setMinWidth(dp(48));
+            choice.setMinimumWidth(dp(48));
+            choice.setPadding(dp(2), dp(4), dp(2), dp(4));
+            choice.setSelected(value.equals(initial));
+            styleChip(choice, choice.isSelected());
+            if (!choices.isEmpty()) slots.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+            choices.add(choice);
+            slots.addView(choice, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        form.addView(slots);
+        form.addView(space(12));
+        EditText input = new EditText(this);
+        input.setContentDescription("食物名称");
+        input.setHint("例如  番茄鸡蛋面、酸奶");
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setTextSize(16);
+        input.setTextColor(INK);
+        input.setBackground(bg(SURFACE, dp(12), LINE, dp(1)));
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setMinHeight(dp(50));
+        if (editing) input.setText(original.label());
+        input.setSelection(input.getText().length());
+        form.addView(input, matchWrap());
+        form.addView(space(8));
+        final FoodLogEntry[] source = {original};
+        TextView hint = text(editing && original.hasNutrition()
+                ? "更换食物名称后，将移除这笔原有的营养估算。"
+                : "只记食物名称，不需要填写营养档案。", 13, Typeface.NORMAL, MUTED);
+        form.addView(hint);
+        if (!editing) {
+            List<FoodLogEntry> shortcuts = mealShortcuts();
+            for (int i = 0; i < shortcuts.size(); i++) {
+                FoodLogEntry shortcut = shortcuts.get(i);
+                form.addView(space(8));
+                Button fill = button((i == 0 ? "复制上一餐  ·  " : "常吃  ·  ") + shortcut.label(),
+                        GREEN_SOFT, GREEN, v -> {
+                            source[0] = shortcut;
+                            input.setText(shortcut.label());
+                            input.setSelection(input.getText().length());
+                            hint.setText(shortcut.hasNutrition() ? "名称不变时保留原餐的份量与营养估算。"
+                                    : "可修改名称和餐次，确认后才记入。");
+                        });
+                fill.setMaxLines(2);
+                fill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                form.addView(fill, matchWrap());
+            }
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(editing ? "编辑餐食" : "记一餐")
+                .setView(scroll)
+                .setNegativeButton("取消", null)
+                .setPositiveButton(editing ? "保存修改" : "记下这餐", null)
+                .create();
+        dialog.show();
+        Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(v -> {
+            String name = input.getText().toString().trim();
+            if (name.isEmpty() || name.length() > 500) {
+                input.setError("请输入 1 至 500 个字的食物名称");
+                return;
+            }
+            DayFoodLog log = todayLog();
+            if (editing) {
+                if (!log.edit(index, original, slot[0], name)) {
+                    dialog.dismiss();
+                    Toast.makeText(this, "记录或日期已变化，请重新选择", Toast.LENGTH_SHORT).show();
+                    renderFood();
+                    return;
+                }
+            } else {
+                long now = System.currentTimeMillis();
+                log.record(source[0] != null && name.equals(source[0].label())
+                        ? source[0].copyForMeal(slot[0], now)
+                        : FoodLogEntry.note(slot[0], name, now));
+            }
+            saveState();
+            dialog.dismiss();
+            renderFood();
+        });
+        input.setOnEditorActionListener((v, action, event) ->
+                action == EditorInfo.IME_ACTION_DONE && save.performClick());
+    }
+
+    private boolean canRecommendByNutrition() {
+        return energyPlan != null && pagodaTargets != null && !todayLog().hasUnestimatedMeals();
+    }
+
+    private void renderMealIdeas() {
+        enterFoodPage(true);
+        mealIdeasVisible = true;
+        content.addView(title("下一餐吃什么", "挑选菜谱不会记入今天的饮食"));
+        content.addView(button("‹ 返回饮食", GREEN_SOFT, GREEN, v -> renderFood()), fullButton());
+        content.addView(space(10));
+        LinearLayout ask = card();
+        ask.addView(section("从菜谱中挑一道"));
+        ask.addView(space(8));
+        if (canRecommendByNutrition()) {
+            ask.addView(text(todayGap().summary(), 13, Typeface.BOLD, INK));
+        } else {
+            ask.addView(text(todayLog().hasUnestimatedMeals()
+                    ? "有餐食未估算，先按餐次和口味推荐。"
+                    : "可以按餐次和口味挑选，无需设置营养目标。", 13, Typeface.NORMAL, MUTED));
+        }
+        ask.addView(space(8));
+        ask.addView(mealSlotChips());
+        ask.addView(space(8));
         foodPreferenceInput = new EditText(this);
         foodPreferenceInput.setSingleLine(false);
         foodPreferenceInput.setMinLines(1);
@@ -4668,15 +5135,16 @@ public final class MainActivity extends Activity {
         foodPreferenceInput.setBackground(bg(Color.rgb(249, 251, 247), dp(8), LINE, 1));
         foodPreferenceInput.setPadding(dp(12), dp(10), dp(12), dp(10));
         foodPreferenceInput.setText(foodPreferenceText);
+        foodPreferenceInput.setMinHeight(dp(48));
         ask.addView(foodPreferenceInput, matchWrap());
         ask.addView(space(10));
         LinearLayout askActions = new LinearLayout(this);
         askActions.setOrientation(LinearLayout.HORIZONTAL);
         askActions.addView(button("从菜谱库挑", GREEN, Color.WHITE, v -> recommendFood(false)),
-                new LinearLayout.LayoutParams(0, dp(46), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         askActions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         askActions.addView(button("联网找菜", BLUE, Color.WHITE, v -> recommendFood(true)),
-                new LinearLayout.LayoutParams(0, dp(46), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ask.addView(askActions);
         ask.addView(space(6));
         ask.addView(text("联网只搜 " + RecipeSources.recipePromptList() + "，其他来源不采用。",
@@ -4685,8 +5153,8 @@ public final class MainActivity extends Activity {
 
         if (aiThinking) {
             content.addView(aiThinkingCard(lastRecommendRandom
-                    ? "AI 正在按今天的缺口，去下厨房等菜谱站找一道…"
-                    : "AI 正在结合今天的缺口和你的状态，从菜谱库里帮你挑…"));
+                    ? "AI 正在菜谱站中搜索…"
+                    : "AI 正在从菜谱库里挑选…"));
         } else {
             BuiltinRecipe science = builtinRecipeById(scienceRecId);
             Recipe recommended = recommendedWebRecipe != null
@@ -4695,7 +5163,7 @@ public final class MainActivity extends Activity {
                 content.addView(recommendedCard(recommended));
             } else if (science != null) {
                 LinearLayout pick = card();
-                pick.addView(smallLabel("按今日缺口推荐"));
+                pick.addView(smallLabel(canRecommendByNutrition() ? "按今日缺口推荐" : "菜谱推荐"));
                 pick.addView(space(6));
                 pick.addView(builtinRecipeRow(science, scienceRecReason));
                 content.addView(pick);
@@ -4708,15 +5176,15 @@ public final class MainActivity extends Activity {
         Button toolImage = button("图片识别", BLUE, Color.WHITE, v -> pickRecipeImport());
         Button toolLink = button("链接解析", Color.rgb(120, 110, 150), Color.WHITE, v -> askRecipeLink());
         for (Button tool : new Button[]{toolManual, toolImage, toolLink}) {
-            tool.setSingleLine(true);
+            tool.setMinHeight(dp(48));
             tool.setTextSize(13);
             tool.setPadding(dp(4), 0, dp(4), 0);
         }
-        tools.addView(toolManual, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        tools.addView(toolManual, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tools.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        tools.addView(toolImage, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        tools.addView(toolImage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tools.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-        tools.addView(toolLink, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        tools.addView(toolLink, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         content.addView(tools);
         content.addView(space(4));
         content.addView(text("图片识别 / 链接解析需要在设置里开启 AI 并填入 Key。", 12, Typeface.NORMAL, MUTED));
@@ -4724,6 +5192,7 @@ public final class MainActivity extends Activity {
 
         renderRecipeLibrary();
         renderBottomNav();
+        scrollToTop();
     }
 
     /**
@@ -4744,7 +5213,7 @@ public final class MainActivity extends Activity {
                 new String[]{"全部", "我的（" + recipes.size() + "）", "循证（" + unsaved.size() + "）"},
                 recipeFilter, value -> {
                     recipeFilter = value;
-                    renderFood();
+                    renderMealIdeas();
                 }));
         content.addView(space(6));
         int shown = 0;
@@ -4774,7 +5243,9 @@ public final class MainActivity extends Activity {
                 new String[]{"自动", "早餐", "午餐", "晚餐", "加餐"},
                 scienceSlot, value -> {
                     scienceSlot = value;
-                    renderFood();
+                    foodPreferenceText = foodPreferenceInput.getText().toString();
+                    clearRecommendation();
+                    renderMealIdeas();
                 });
     }
 
@@ -4787,6 +5258,9 @@ public final class MainActivity extends Activity {
             TextView chip = text(labels[i], 13, on ? Typeface.BOLD : Typeface.NORMAL,
                     on ? Color.WHITE : INK);
             chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+            chip.setMinWidth(dp(48));
+            chip.setMinHeight(dp(48));
+            chip.setGravity(Gravity.CENTER);
             chip.setBackground(bg(on ? GREEN : Color.rgb(240, 243, 238), dp(15), on ? GREEN : LINE, 1));
             chip.setOnClickListener(v -> pick.pick(value));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -4847,7 +5321,7 @@ public final class MainActivity extends Activity {
      */
     private void localFoodPick() {
         aiThinking = false;
-        if (energyPlan != null && pagodaTargets != null) {
+        if (canRecommendByNutrition()) {
             String slot = scienceSlot.length() == 0 ? currentMealSlot() : scienceSlot;
             List<RecipeScorer.Scored> ranked = rankLibrary(slot);
             if (ranked.isEmpty()) {
@@ -4855,19 +5329,20 @@ public final class MainActivity extends Activity {
             }
             if (!ranked.isEmpty()) {
                 applyRankedPick(pickFromRanked(ranked));
-                if ("food".equals(currentTab)) {
-                    renderFood();
+                if ("food".equals(currentTab) && mealIdeasVisible) {
+                    renderMealIdeas();
                 }
                 return;
             }
         }
-        Recipe picked = pickRecipe(foodPreferenceText, recommendedRecipeId);
+        Recipe picked = pickRecipe(foodPreferenceText, scienceRecId.isEmpty() ? recommendedRecipeId : scienceRecId);
         if (picked != null) {
             clearRecommendation();
-            recommendedRecipeId = picked.id;
+            if (builtinRecipeById(picked.id) != null) scienceRecId = picked.id;
+            else recommendedRecipeId = picked.id;
         }
-        if ("food".equals(currentTab)) {
-            renderFood();
+        if ("food".equals(currentTab) && mealIdeasVisible) {
+            renderMealIdeas();
         }
     }
 
@@ -4924,7 +5399,7 @@ public final class MainActivity extends Activity {
 
     private void recommendFoodWithAi() {
         aiThinking = true;
-        renderFood();
+        renderMealIdeas();
         final String slot = scienceSlot.length() == 0 ? currentMealSlot() : scienceSlot;
         String prompt = buildFoodPrompt(foodPreferenceText, slot);
         geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
@@ -4932,20 +5407,20 @@ public final class MainActivity extends Activity {
             public void onResult(String text) {
                 aiThinking = false;
                 if (!applyFoodAiPick(text)) {
-                    Toast.makeText(MainActivity.this, "AI 结果不可用，已按今日缺口推荐",
+                    Toast.makeText(MainActivity.this, "AI 结果不可用，已改用本地菜谱",
                             Toast.LENGTH_SHORT).show();
                     localFoodPick();
                     return;
                 }
-                if ("food".equals(currentTab)) {
-                    renderFood();
+                if ("food".equals(currentTab) && mealIdeasVisible) {
+                    renderMealIdeas();
                 }
             }
 
             @Override
             public void onError(String message) {
                 aiThinking = false;
-                Toast.makeText(MainActivity.this, "AI 暂时不可用（" + message + "），已按今日缺口推荐",
+                Toast.makeText(MainActivity.this, "AI 暂时不可用（" + message + "），已改用本地菜谱",
                         Toast.LENGTH_LONG).show();
                 localFoodPick();
             }
@@ -4956,20 +5431,24 @@ public final class MainActivity extends Activity {
         final String previousWebName = recommendedWebRecipe == null ? "" : recommendedWebRecipe.name;
         aiThinking = true;
         recommendedWebRecipe = null;
-        renderFood();
+        renderMealIdeas();
         StringBuilder prompt = new StringBuilder();
         prompt.append("你是用户的私人营养顾问兼做饭助手。请使用联网搜索工具找一道真实可做的菜谱。\n")
                 .append("只允许采用这些网站上的菜谱：").append(RecipeSources.recipePromptList())
                 .append("。搜索时请带上站点名或用 site: 限定，")
                 .append("source_url 必须是这些站点上的具体菜谱页面，不是首页、搜索结果页或其他网站。")
                 .append("找不到就明说找不到，不要用别的站凑数，更不要编造链接。\n");
-        if (energyPlan != null && pagodaTargets != null) {
+        if (canRecommendByNutrition()) {
             prompt.append("今日营养情况：").append(todayGap().promptBrief()).append("\n")
                     .append("这一餐是：")
                     .append(scienceSlot.length() == 0 ? currentMealSlot() : scienceSlot).append("。\n")
                     .append("先按这个缺口和剩余热量筛，再在符合的菜里挑贴合用户状态的一道。\n");
             prompt.append("热量和营养估算可参考 ").append(RecipeSources.nutritionPromptList())
                     .append("，估不准就按常见食物成分给保守值。\n");
+        }
+        if (!canRecommendByNutrition()) {
+            prompt.append("按餐次和口味挑选，不推测今天的营养缺口。餐次为")
+                    .append(scienceSlot.isEmpty() ? currentMealSlot() : scienceSlot).append("。\n");
         }
         prompt.append("用户当前状态：")
                 .append(foodPreferenceText.length() == 0 ? "没有特殊要求" : foodPreferenceText).append("\n");
@@ -4982,7 +5461,7 @@ public final class MainActivity extends Activity {
             prompt.append("这次不要再推荐「").append(previousWebName).append("」，请换一道。\n");
         }
         prompt.append("只返回一个 JSON 对象，不要 Markdown：")
-                .append("{\"name\":\"菜名\",\"reason\":\"一句话说明为什么适合：要点出补了哪个缺口或热量为什么合适\",")
+                .append("{\"name\":\"菜名\",\"reason\":\"一句话说明选择理由\",")
                 .append("\"source_url\":\"你实际参考的菜谱网页完整 https 链接\",\"image_url\":\"可选的菜品图片 https 链接\",")
                 .append("\"tags\":[\"快手\",\"清淡\"],\"ingredients\":[\"配料名 用量\"],\"steps\":[\"第一步\",\"第二步\"],")
                 .append("\"kcal\":单人份热量整数,\"protein_g\":蛋白克数整数,\"fiber_g\":纤维克数整数,")
@@ -5011,8 +5490,8 @@ public final class MainActivity extends Activity {
                     recommendedWebRecipe = recipe;
                     recommendedRecipeReason = reason;
                 }
-                if ("food".equals(currentTab)) {
-                    renderFood();
+                if ("food".equals(currentTab) && mealIdeasVisible) {
+                    renderMealIdeas();
                 }
             }
 
@@ -5020,8 +5499,8 @@ public final class MainActivity extends Activity {
             public void onError(String message) {
                 aiThinking = false;
                 Toast.makeText(MainActivity.this, "联网搜索失败：" + message, Toast.LENGTH_LONG).show();
-                if ("food".equals(currentTab)) {
-                    renderFood();
+                if ("food".equals(currentTab) && mealIdeasVisible) {
+                    renderMealIdeas();
                 }
             }
         });
@@ -5059,14 +5538,15 @@ public final class MainActivity extends Activity {
     private String buildFoodPrompt(String pref, String slot) {
         StringBuilder builder = new StringBuilder();
         builder.append("你是用户的私人营养顾问兼做饭助手。用户不知道今天吃什么，请从下面的候选里挑一道。\n");
-        if (energyPlan != null && pagodaTargets != null) {
+        if (canRecommendByNutrition()) {
             builder.append("今日营养情况：").append(todayGap().promptBrief()).append("\n");
-            builder.append("这一餐是：").append(slot).append("。\n");
         }
+        builder.append("这一餐是：").append(slot).append("。\n");
         builder.append("用户当前状态（口味、时间、身体感受、心情）：")
                 .append(pref.length() == 0 ? "没有特殊要求" : pref).append("\n");
-        builder.append("选择原则：先满足营养缺口和剩余热量，再在满足的前提下贴合用户状态；")
-                .append("两者冲突时说明取舍理由。\n");
+        builder.append(canRecommendByNutrition()
+                ? "结合今日营养缺口、剩余热量和口味，说明取舍。\n"
+                : "按口味和餐次挑选，不推测今天的热量或营养缺口。\n");
         if (scienceRecId.length() > 0 || recommendedRecipeId != null) {
             builder.append("不要再选 id 为 ").append(scienceRecId.length() > 0 ? scienceRecId : recommendedRecipeId)
                     .append(" 的那道，换一道。\n");
@@ -5104,7 +5584,7 @@ public final class MainActivity extends Activity {
             builder.append("\n");
         }
         builder.append("只返回 JSON：{\"id\": \"选中的 id\", \"reason\": \"一句话中文说明，"
-                + "要点出它补了哪个缺口或为什么热量合适\"}。id 必须是上面出现过的。");
+                + "简述选择它的理由\"}。id 必须是上面出现过的。");
         return builder.toString();
     }
 
@@ -5125,7 +5605,7 @@ public final class MainActivity extends Activity {
             if (builtin != null) {
                 clearRecommendation();
                 scienceRecId = builtin.id();
-                scienceRecReason = reason.length() == 0 ? "与今日营养目标匹配" : "推荐理由：" + reason;
+                scienceRecReason = reason.length() == 0 ? "来自菜谱库" : "推荐理由：" + reason;
                 return true;
             }
             return false;
@@ -5136,6 +5616,21 @@ public final class MainActivity extends Activity {
 
     private Recipe pickRecipe(String pref, String excludeId) {
         List<Recipe> pool = new ArrayList<Recipe>(recipes);
+        // 没填档案或有未估算的餐食时，也能离线挑选尚未收藏的内置菜谱。
+        String slot = scienceSlot.isEmpty() ? currentMealSlot() : scienceSlot;
+        for (BuiltinRecipe builtin : builtinRecipes) {
+            if (savedCopyOfBuiltin(builtin.id()) != null) continue;
+            Recipe option = recipeFromBuiltin(builtin);
+            option.id = builtin.id();
+            pool.add(option);
+        }
+        List<Recipe> bySlot = new ArrayList<>();
+        for (Recipe option : pool) {
+            if (option.tags.contains(slot) || Collections.disjoint(option.tags, Arrays.asList(MEAL_SLOTS))) {
+                bySlot.add(option);
+            }
+        }
+        if (!bySlot.isEmpty()) pool = bySlot;
         final Map<String, Integer> scores = new HashMap<String, Integer>();
         if (pref != null && pref.length() > 0) {
             boolean matched = false;
@@ -5262,7 +5757,7 @@ public final class MainActivity extends Activity {
         boolean fromWeb = !isLibraryRecipe(recipe) && recipe.sourceUrl.length() > 0;
         boolean hasReason = recommendedRecipeReason.length() > 0;
         LinearLayout card = card();
-        card.addView(smallLabel(fromWeb ? "联网找到" : (hasReason ? "按今日缺口推荐" : "今日推荐")));
+        card.addView(smallLabel(fromWeb ? "联网找到" : (hasReason && canRecommendByNutrition() ? "按今日缺口推荐" : "菜谱推荐")));
         card.addView(space(6));
         card.addView(recipeImage(recipeCover(recipe), 170));
         card.addView(space(8));
@@ -5287,7 +5782,7 @@ public final class MainActivity extends Activity {
         card.addView(space(10));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(button("就吃这个", GREEN, Color.WHITE, v -> renderRecipeDetail(recipe)),
+        row.addView(button("看做法", GREEN, Color.WHITE, v -> renderRecipeDetail(recipe)),
                 new LinearLayout.LayoutParams(0, dp(44), 1f));
         row.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         row.addView(button("换一个", Color.rgb(236, 240, 234), INK, v -> recommendFood(lastRecommendRandom)),
@@ -5421,13 +5916,12 @@ public final class MainActivity extends Activity {
 
     private void renderRecipeDetail(final Recipe recipe) {
         if (recipe == null) {
-            renderFood();
+            renderMealIdeas();
             return;
         }
-        currentTab = "food";
+        enterFoodPage(true);
         currentRecipeId = recipe.id;
         final boolean inLibrary = isLibraryRecipe(recipe);
-        clear();
         content.addView(title(recipe.name, "菜谱详情"));
 
         LinearLayout head = card();
@@ -5459,16 +5953,15 @@ public final class MainActivity extends Activity {
                     v -> markRecipeEaten(recipe)),
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
             content.addView(nutrition);
-        } else if (inLibrary) {
+        } else {
             LinearLayout estimate = card();
-            estimate.addView(section("营养估算"));
-            estimate.addView(space(4));
-            estimate.addView(text("这道菜还没有热量和宝塔估算，所以按缺口推荐时轮不到它，也没法一键记入今日。",
-                    13, Typeface.NORMAL, MUTED));
-            estimate.addView(space(8));
-            estimate.addView(button("用 AI 估算营养", BLUE, Color.WHITE,
-                    v -> estimateRecipeNutrition(recipe)),
-                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+            estimate.addView(button("我吃了这份 · 只记名称", GREEN, Color.WHITE,
+                    v -> markRecipeEaten(recipe)), fullButton());
+            if (inLibrary) {
+                estimate.addView(space(8));
+                estimate.addView(button("用 AI 估算营养", GREEN_SOFT, GREEN,
+                        v -> estimateRecipeNutrition(recipe)), fullButton());
+            }
             content.addView(estimate);
         }
 
@@ -5558,7 +6051,7 @@ public final class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
         }
         content.addView(space(8));
-        content.addView(button("← 返回菜谱库", SURFACE, MUTED, v -> renderFood()),
+        content.addView(button("← 返回菜谱库", SURFACE, MUTED, v -> renderMealIdeas()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         renderBottomNav();
     }
@@ -5782,7 +6275,7 @@ public final class MainActivity extends Activity {
                         if (recipe.id.equals(currentRecipeId)) {
                             renderRecipeDetail(recipe);
                         } else {
-                            renderFood();
+                            renderMealIdeas();
                         }
                     }
                 })
@@ -5800,8 +6293,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderRecipeEditor() {
-        currentTab = "food";
-        clear();
+        enterFoodPage(true);
         edIngredientFields.clear();
         edStepFields.clear();
         content.addView(title("菜谱", editorIsNew ? "新建 · 填好后点保存" : "编辑菜谱"));
@@ -5957,7 +6449,7 @@ public final class MainActivity extends Activity {
         saveRow.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         saveRow.addView(button("取消", Color.rgb(236, 240, 234), INK, v -> {
             editorDraft = null;
-            renderFood();
+            renderMealIdeas();
         }), new LinearLayout.LayoutParams(0, dp(50), 1f));
         content.addView(saveRow);
         renderBottomNav();
@@ -6027,7 +6519,7 @@ public final class MainActivity extends Activity {
     private void saveEditor() {
         harvestEditor();
         if (editorDraft == null) {
-            renderFood();
+            renderMealIdeas();
             return;
         }
         if (editorDraft.name.length() == 0) {
@@ -6110,7 +6602,7 @@ public final class MainActivity extends Activity {
                     saveState();
                     Toast.makeText(this, "已删除菜谱「" + recipe.name + "」", Toast.LENGTH_SHORT).show();
                     if ("food".equals(currentTab)) {
-                        renderFood();
+                        renderMealIdeas();
                     }
                 })
                 .show();
@@ -6731,7 +7223,21 @@ public final class MainActivity extends Activity {
         final WebView[] detailWeb = new WebView[1];
         final AlertDialog[] dialogRef = new AlertDialog[1];
         box.addView(buildMediaView(exercise, dp(210), detailWeb));
+        box.addView(section("动作要点"));
+        addNumberedSteps(box, exercise.instructions());
         box.addView(space(8));
+        if (inSession && sessionVisible) {
+            box.addView(text("器械 · " + equipmentLabel(exercise), 14, Typeface.BOLD, INK));
+            for (String note : exercise.commonMistakes()) box.addView(text("· " + note, 14, Typeface.NORMAL, MUTED));
+            ScrollView sheet = new ScrollView(this);
+            sheet.addView(box);
+            AlertDialog details = new AlertDialog.Builder(this).setTitle(exercise.name()).setView(sheet)
+                    .setPositiveButton("返回训练", null).create();
+            details.setOnDismissListener(d -> { if (detailWeb[0] != null) detailWeb[0].destroy(); });
+            details.show();
+            details.getWindow().setGravity(Gravity.BOTTOM);
+            return;
+        }
         box.addView(text(exerciseReviews.description(exercise, effectiveMedia(exercise)),
                 13, Typeface.NORMAL, isReviewed(exercise) ? GREEN : AMBER));
         String reviewSource = exerciseReviews.source(exercise);
@@ -6762,9 +7268,9 @@ public final class MainActivity extends Activity {
                     restyleButton(favRef[0], f ? HEART_SOFT : Color.rgb(236, 240, 234), f ? HEART_RED : INK);
                 });
         favRef[0] = fav;
-        box.addView(fav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        box.addView(fav, fullButton());
         box.addView(space(8));
-        box.addView(button("删除动作", Color.rgb(248, 235, 232), CORAL,
+        if (!inSession) box.addView(button("删除动作", Color.rgb(248, 235, 232), CORAL,
                 v -> confirmDeleteExercise(exercise, dialogRef[0])),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
         box.addView(space(8));
@@ -6780,8 +7286,6 @@ public final class MainActivity extends Activity {
         if (exercise.source().length() > 0) {
             box.addView(text("来源：" + exercise.source(), 12, Typeface.NORMAL, MUTED));
         }
-        box.addView(section("动作要点"));
-        addNumberedSteps(box, exercise.instructions());
         if (!exercise.commonMistakes().isEmpty()) {
             box.addView(section("常见错误"));
             for (String mistake : exercise.commonMistakes()) {
@@ -6807,8 +7311,8 @@ public final class MainActivity extends Activity {
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(exercise.name())
                 .setView(scroll)
-                .setPositiveButton("关闭", null)
-                .setNeutralButton("编辑", (dialog, which) -> editExercise(exercise));
+                .setPositiveButton("关闭", null);
+        if (!inSession) builder.setNeutralButton("编辑", (dialog, which) -> editExercise(exercise));
         AlertDialog dialog = builder.create();
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
@@ -6848,7 +7352,7 @@ public final class MainActivity extends Activity {
         if ("未复核".equals(libraryReviewFilter)) return !isReviewed(e);
         if (!"全部状态".equals(libraryReviewFilter) && isReviewed(e)) return false;
         String description = exerciseReviews.description(e, effectiveMedia(e));
-        if ("待补图".equals(libraryReviewFilter)) return !hasEffectiveMedia(e)
+        if ("待补图".equals(libraryReviewFilter)) return (effectiveMedia(e) == null || effectiveMedia(e).isEmpty())
                 || (isLocalUri(effectiveMedia(e)) && !canReadLocalMedia(effectiveMedia(e))) || description.contains("待补图");
         if ("待修图".equals(libraryReviewFilter)) return !isReviewed(e) && description.contains("待修图");
         if ("待核逻辑".equals(libraryReviewFilter)) return !isReviewed(e) && !description.contains("待修图")
@@ -6928,6 +7432,7 @@ public final class MainActivity extends Activity {
     private void loadState() {
         SharedPreferences prefs = getSharedPreferences("fitness_state", MODE_PRIVATE);
         reviewedOnly = true;
+        waitBetweenSets = prefs.getBoolean("waitBetweenSets", false);
         quickMinutes = prefs.getInt("quickMinutes", 8);
         if (quickMinutes != 8 && quickMinutes != 15 && quickMinutes != 25) quickMinutes = 8;
         defaultIntensity = parseIntensity(prefs.getString("defaultIntensityV2", prefs.getString("intensity", "MEDIUM")));
@@ -7048,6 +7553,7 @@ public final class MainActivity extends Activity {
                 draft.put("switched", switchSideSpoken);
                 draft.put("results", new JSONArray(sessionResults));
                 draft.put("stats", new JSONArray(sessionStats));
+                draft.put("actuals", new JSONObject(sessionActuals));
             }
             return draft.toString();
         } catch (org.json.JSONException error) {
@@ -7127,6 +7633,13 @@ public final class MainActivity extends Activity {
                 inRest = phase == SessionPhase.REST;
                 sessionResults.addAll(draftStrings(d, "results"));
                 sessionStats.addAll(draftStrings(d, "stats"));
+                JSONObject actuals = d.optJSONObject("actuals");
+                if (actuals != null) {
+                    for (int i = 0; i <= index; i++) {
+                        String key = String.valueOf(i);
+                        if (actuals.has(key)) sessionActuals.put(key, actuals.optString(key));
+                    }
+                }
             }
         } catch (Exception error) {
             // Keep the original snapshot for recovery instead of silently deleting incompatible progress.
@@ -7148,9 +7661,14 @@ public final class MainActivity extends Activity {
         if ("routine_editor".equals(trainingPage)) { leaveRoutineEditor(); return; }
         if (inSession && sessionVisible) {
             pauseWorkout();
+            renderToday();
+        } else if ("food".equals(currentTab) && foodSubpage) {
+            renderFood();
+        } else if ("library".equals(currentTab) || ("training".equals(currentTab)
+                && !"overview".equals(trainingPage) && !"summary".equals(trainingPage))) {
             renderTraining();
-        } else if (!"training".equals(currentTab) || !"home".equals(trainingPage)) {
-            renderTraining();
+        } else if (!"today".equals(currentTab)) {
+            renderToday();
         } else {
             pauseWorkout();
             moveTaskToBack(true);
@@ -7197,7 +7715,8 @@ public final class MainActivity extends Activity {
         editor.putString("assessment", assessmentJson());
         editor.putString("program", programJson());
         editor.putString("nutritionProfile", nutritionProfileJson());
-        editor.putString("foodLogs", foodLogsJson());
+        String meals = foodLogsJson();
+        if (meals != null) editor.putString("foodLogs", meals);
         editor.apply();
     }
 
@@ -7489,6 +8008,7 @@ public final class MainActivity extends Activity {
             JSONObject root = new JSONObject();
             for (Map.Entry<String, DayFoodLog> entry : foodLogs.entrySet()) {
                 DayFoodLog log = entry.getValue();
+                if (!log.hasRecords()) continue;
                 JSONObject day = new JSONObject();
                 JSONObject groups = new JSONObject();
                 for (FoodGroup group : FoodGroup.values()) {
@@ -7510,9 +8030,12 @@ public final class MainActivity extends Activity {
                 for (FoodLogEntry logged : log.entries()) {
                     JSONObject item = new JSONObject();
                     item.put("label", logged.label());
-                    item.put("kcal", logged.kcal());
-                    item.put("protein", logged.protein());
-                    item.put("fiber", logged.fiber());
+                    item.put("slot", logged.mealSlot());
+                    if (logged.hasNutrition()) {
+                        item.put("kcal", logged.kcal());
+                        item.put("protein", logged.protein());
+                        item.put("fiber", logged.fiber());
+                    }
                     item.put("recipe", logged.recipeId());
                     item.put("at", logged.epochMillis());
                     JSONObject itemGrams = new JSONObject();
@@ -7527,75 +8050,71 @@ public final class MainActivity extends Activity {
             }
             return root.toString();
         } catch (Exception broken) {
-            return "{}";
+            return null;
         }
     }
 
     private void loadFoodLogs(String raw) {
-        foodLogs.clear();
         try {
-            JSONObject root = new JSONObject(raw == null || raw.length() == 0 ? "{}" : raw);
-            java.util.Iterator<String> keys = root.keys();
-            long keepAfter = System.currentTimeMillis() - 45L * 24 * 3600 * 1000;
-            SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
-            while (keys.hasNext()) {
-                String key = keys.next();
-                try {
-                    Date day = format.parse(key);
-                    if (day != null && day.getTime() < keepAfter) {
-                        continue;  // 只保留最近 45 天
-                    }
-                } catch (Exception ignored) {
-                    continue;
+            Map<String, DayFoodLog> restored = decodeFoodLogs(new JSONObject(
+                    raw == null || raw.isEmpty() ? "{}" : raw));
+            foodLogs.clear();
+            foodLogs.putAll(restored);
+        } catch (Exception invalid) {
+            // 非法存档不应覆盖当前记录，也不应被常规保存操作静默抹去。
+            getSharedPreferences("fitness_state", MODE_PRIVATE).edit()
+                    .putString("foodLogsRecovery", raw).apply();
+            Toast.makeText(this, "饮食记录读取失败，原始数据已单独保留", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Map<String, DayFoodLog> decodeFoodLogs(JSONObject root) throws org.json.JSONException {
+        Map<String, DayFoodLog> decoded = new HashMap<>();
+        Iterator<String> keys = root.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (!LocalDate.parse(key).toString().equals(key)) throw new IllegalArgumentException("日期格式错误");
+            JSONObject dayJson = root.getJSONObject(key);
+            DayFoodLog log = new DayFoodLog();
+            JSONObject groups = dayJson.optJSONObject("groups");
+            if (groups != null) {
+                for (FoodGroup group : FoodGroup.values()) {
+                    log.setGrams(group, groups.optInt(group.name(), 0));
                 }
-                JSONObject dayJson = root.optJSONObject(key);
-                if (dayJson == null) {
-                    continue;
+            }
+            log.restoreTotals(dayJson.optInt("kcal", 0), dayJson.optInt("protein", 0),
+                    dayJson.optInt("fiber", 0), dayJson.optInt("water", 0));
+            JSONArray eaten = dayJson.optJSONArray("recipes");
+            if (eaten != null) {
+                for (int i = 0; i < eaten.length(); i++) {
+                    log.restoreRecipeId(eaten.optString(i));
                 }
-                DayFoodLog log = new DayFoodLog();
-                JSONObject groups = dayJson.optJSONObject("groups");
-                if (groups != null) {
-                    for (FoodGroup group : FoodGroup.values()) {
-                        log.setGrams(group, groups.optInt(group.name(), 0));
-                    }
-                }
-                log.restoreTotals(dayJson.optInt("kcal", 0), dayJson.optInt("protein", 0),
-                        dayJson.optInt("fiber", 0), dayJson.optInt("water", 0));
-                JSONArray eaten = dayJson.optJSONArray("recipes");
-                if (eaten != null) {
-                    for (int i = 0; i < eaten.length(); i++) {
-                        log.restoreRecipeId(eaten.optString(i));
-                    }
-                }
-                JSONArray entries = dayJson.optJSONArray("entries");
-                if (entries != null) {
-                    for (int i = 0; i < entries.length(); i++) {
-                        JSONObject item = entries.optJSONObject(i);
-                        if (item == null) {
-                            continue;
-                        }
-                        Map<FoodGroup, Integer> itemGrams =
-                                new EnumMap<FoodGroup, Integer>(FoodGroup.class);
-                        JSONObject gramsJson = item.optJSONObject("grams");
-                        if (gramsJson != null) {
-                            for (FoodGroup group : FoodGroup.values()) {
-                                int value = gramsJson.optInt(group.name(), 0);
-                                if (value > 0) {
-                                    itemGrams.put(group, value);
-                                }
+            }
+            JSONArray entries = dayJson.has("entries") ? dayJson.getJSONArray("entries") : null;
+            if (entries != null) {
+                if (entries.length() > DayFoodLog.MAX_ENTRIES) throw new IllegalArgumentException("单日餐食超出限制");
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject item = entries.getJSONObject(i);
+                    Map<FoodGroup, Integer> itemGrams =
+                            new EnumMap<FoodGroup, Integer>(FoodGroup.class);
+                    JSONObject gramsJson = item.optJSONObject("grams");
+                    if (gramsJson != null) {
+                        for (FoodGroup group : FoodGroup.values()) {
+                            int value = gramsJson.optInt(group.name(), 0);
+                            if (value > 0) {
+                                itemGrams.put(group, value);
                             }
                         }
-                        log.restoreEntry(new FoodLogEntry(item.optString("label"),
-                                item.optInt("kcal", 0), item.optInt("protein", 0),
-                                item.optInt("fiber", 0), itemGrams, item.optString("recipe"),
-                                item.optLong("at", 0L)));
                     }
+                    log.restoreEntry(new FoodLogEntry(item.getString("label"),
+                            item.optInt("kcal", 0), item.optInt("protein", 0),
+                            item.optInt("fiber", 0), itemGrams, item.optString("recipe"),
+                            item.optLong("at", 0L), item.optString("slot", "")));
                 }
-                foodLogs.put(key, log);
             }
-        } catch (Exception broken) {
-            foodLogs.clear();
+            if (log.hasRecords()) decoded.put(key, log);
         }
+        return decoded;
     }
 
     private JSONArray recordsJson() {
@@ -8159,13 +8678,11 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isTrainingDayToday() {
-        String prefix = new SimpleDateFormat("MM-dd", Locale.CHINA).format(new Date());
+        String today = todayKey();
         for (SessionRecord record : trainingRecords) {
-            if (record.time.startsWith(prefix)) {
-                return true;
-            }
+            if (today.equals(recordDay(record)) && (record.done > 0 || recordedSets(record) > 0)) return true;
         }
-        return pendingProgramKey.length() > 0;
+        return false;
     }
 
     private String currentMealSlot() {
@@ -8235,17 +8752,16 @@ public final class MainActivity extends Activity {
                     .setMessage(message.toString().trim())
                     .setPositiveButton("知道了", null)
                     .show();
-        }), new LinearLayout.LayoutParams(0, dp(42), 1f));
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         row.addView(button("修改档案", BLUE, Color.WHITE, v -> renderNutritionSetup()),
-                new LinearLayout.LayoutParams(0, dp(42), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(row);
         return card;
     }
 
     private void renderNutritionSetup() {
-        currentTab = "food";
-        clear();
+        enterFoodPage(true);
         content.addView(title("营养档案", "身体数据 + 目标 → 每日营养目标"));
 
         LinearLayout form = card();
@@ -8351,11 +8867,11 @@ public final class MainActivity extends Activity {
             rebuildNutritionDerived();
             saveState();
             Toast.makeText(this, "已生成每日营养目标", Toast.LENGTH_SHORT).show();
-            renderFood();
+            renderFoodTargets();
         }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
         actions.addView(space(8));
-        actions.addView(button("返回", Color.rgb(236, 240, 234), INK, v -> renderFood()),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        actions.addView(button("返回", Color.rgb(236, 240, 234), INK, v -> renderFoodTargets()),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         content.addView(actions);
         renderBottomNav();
     }
@@ -8383,9 +8899,12 @@ public final class MainActivity extends Activity {
                     ((Button) v).setText(foodLogExpanded ? "收起" : "展开明细");
                 });
         toggle.setTextSize(12);
-        header.addView(toggle, new LinearLayout.LayoutParams(dp(82), dp(36)));
+        header.addView(toggle, new LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.WRAP_CONTENT));
         header.setOnClickListener(v -> toggle.performClick());
         card.addView(header);
+        if (log.hasUnestimatedMeals()) {
+            card.addView(text("营养合计只包含已估算的餐食。", 13, Typeface.NORMAL, MUTED));
+        }
 
         if (log.kcal() > 0 || log.protein() > 0) {
             card.addView(space(7));
@@ -8394,15 +8913,11 @@ public final class MainActivity extends Activity {
                     + "g · 纤维 " + log.fiber() + "g", 13, Typeface.BOLD, BLUE));
         }
         card.addView(space(9));
-        card.addView(button("＋ 记一餐（外卖 / 零食 / 估不准的）", GREEN, Color.WHITE,
+        card.addView(button("常吃与份量估算", GREEN, Color.WHITE,
                 v -> renderQuickLog()),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         details.addView(space(12));
-        if (!log.entries().isEmpty()) {
-            details.addView(committedEntriesBlock(log));
-            details.addView(space(10));
-        }
         details.addView(text("分类明细", 14, Typeface.BOLD, INK));
         details.addView(space(2));
         details.addView(text("点数字可精确输入，± 用来快速微调。",
@@ -8417,8 +8932,7 @@ public final class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(4), 0, dp(4));
             boolean enough = !trackOnly && eaten >= target;
-            row.addView(text(group.label(), 14, Typeface.BOLD, enough ? GREEN : INK),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            details.addView(text(group.label(), 14, Typeface.BOLD, enough ? GREEN : INK));
             String amountLabel = trackOnly ? eaten + "g" : eaten + "/" + target + "g";
             boolean tracked = trackOnly && eaten > 0;
             TextView amount = text(amountLabel, 13,
@@ -8426,12 +8940,12 @@ public final class MainActivity extends Activity {
                     enough ? GREEN : tracked ? AMBER : MUTED);
             amount.setGravity(Gravity.CENTER);
             amount.setMinWidth(dp(72));
-            amount.setMinHeight(dp(36));
+            amount.setMinHeight(dp(48));
             amount.setPadding(dp(8), 0, dp(8), 0);
             amount.setBackground(bg(Color.rgb(247, 249, 245), dp(9), LINE, 1));
             amount.setOnClickListener(v -> editGroupGrams(group));
-            row.addView(amount);
-            row.addView(space(6), new LinearLayout.LayoutParams(dp(6), 1));
+            row.addView(amount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
             final int step = group.stepGrams();
             Button minus = button("−", Color.rgb(236, 240, 234), INK, v -> {
                 todayLog().addGrams(group, -step);
@@ -8443,9 +8957,9 @@ public final class MainActivity extends Activity {
                 saveState();
                 renderFoodPreservingScroll();
             });
-            row.addView(minus, new LinearLayout.LayoutParams(dp(42), dp(36)));
-            row.addView(space(6), new LinearLayout.LayoutParams(dp(6), 1));
-            row.addView(plus, new LinearLayout.LayoutParams(dp(58), dp(36)));
+            row.addView(minus, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+            row.addView(plus, new LinearLayout.LayoutParams(dp(58), ViewGroup.LayoutParams.WRAP_CONTENT));
             details.addView(row);
         }
         details.addView(space(8));
@@ -8454,34 +8968,34 @@ public final class MainActivity extends Activity {
         waterRow.setOrientation(LinearLayout.HORIZONTAL);
         waterRow.setGravity(Gravity.CENTER_VERTICAL);
         boolean waterOk = waterLog.waterMl() >= energyPlan.waterMinMl();
-        waterRow.addView(text("饮水", 14, Typeface.BOLD, waterOk ? GREEN : INK),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        details.addView(text("饮水 · ml", 14, Typeface.BOLD, waterOk ? GREEN : INK));
         TextView waterAmount = text(waterLog.waterMl() + "/" + energyPlan.waterMinMl() + "ml",
                 13, waterOk ? Typeface.BOLD : Typeface.NORMAL, waterOk ? GREEN : MUTED);
         waterAmount.setGravity(Gravity.CENTER);
-        waterAmount.setMinWidth(dp(82));
-        waterAmount.setMinHeight(dp(36));
-        waterAmount.setPadding(dp(8), 0, dp(8), 0);
+        waterAmount.setMinWidth(dp(48));
+        waterAmount.setMinHeight(dp(48));
+        waterAmount.setPadding(dp(2), 0, dp(2), 0);
         waterAmount.setBackground(bg(Color.rgb(247, 249, 245), dp(9), LINE, 1));
         waterAmount.setContentDescription("饮水 " + waterLog.waterMl() + " 毫升，点按修改");
         waterAmount.setOnClickListener(v -> editWaterMl());
-        waterRow.addView(waterAmount);
-        waterRow.addView(space(6), new LinearLayout.LayoutParams(dp(6), 1));
+        waterRow.addView(waterAmount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        waterRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         waterRow.addView(button("−250", Color.rgb(236, 240, 234), INK, v -> {
             todayLog().addWaterMl(-250);
             saveState();
             renderFoodPreservingScroll();
-        }), new LinearLayout.LayoutParams(dp(62), dp(36)));
-        waterRow.addView(space(6), new LinearLayout.LayoutParams(dp(6), 1));
+        }), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+        waterRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         waterRow.addView(button("+250", Color.rgb(224, 238, 248), BLUE, v -> {
             todayLog().addWaterMl(250);
             saveState();
             renderFoodPreservingScroll();
-        }), new LinearLayout.LayoutParams(dp(62), dp(36)));
+        }), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
         details.addView(waterRow);
         details.addView(space(8));
         TextView help = text("不知道怎么归类？查看记录说明", 12, Typeface.BOLD, BLUE);
-        help.setPadding(0, dp(4), 0, dp(4));
+        help.setMinHeight(dp(48));
+        help.setGravity(Gravity.CENTER_VERTICAL);
         help.setOnClickListener(v -> showFoodLogHelp());
         details.addView(help);
         details.setVisibility(foodLogExpanded ? View.VISIBLE : View.GONE);
@@ -8498,7 +9012,7 @@ public final class MainActivity extends Activity {
         }
         StringBuilder summary = new StringBuilder();
         if (recordedGroups == 0) {
-            summary.append("还没记录食物");
+            summary.append(log.entries().isEmpty() ? "还没记录食物" : "未记录分类克数");
         } else {
             summary.append("已记 ").append(recordedGroups).append(" 类食物");
         }
@@ -8551,41 +9065,35 @@ public final class MainActivity extends Activity {
     /** 局部微调后回到原来的阅读位置，连续点 ± 不会每次都被送回页面顶部。 */
     private void renderFoodPreservingScroll() {
         final int scrollY = mainScrollView == null ? 0 : mainScrollView.getScrollY();
-        renderFood();
+        if (foodSubpage) renderFoodTargets(); else renderFood();
         if (mainScrollView != null) {
             mainScrollView.post(() -> mainScrollView.scrollTo(0, scrollY));
         }
     }
 
-    /** 今天「确认记入」过的每一笔，各带一个撤销按钮：点错一次不用等到跨日。 */
     private View committedEntriesBlock(DayFoodLog log) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(bg(Color.rgb(247, 250, 246), dp(10), LINE, 1));
-        box.setPadding(dp(12), dp(10), dp(12), dp(10));
-        box.addView(text("今天记入的（记错了点「撤销」减回去）", 12, Typeface.BOLD, INK));
-        box.addView(space(4));
+        LinearLayout box = card();
+        box.setElevation(0);
+        box.addView(section("今天的记录"));
         List<FoodLogEntry> entries = log.entries();
-        for (int i = 0; i < entries.size(); i++) {
-            final FoodLogEntry entry = entries.get(i);
-            final int index = i;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(4), 0, dp(4));
-            LinearLayout labels = new LinearLayout(this);
-            labels.setOrientation(LinearLayout.VERTICAL);
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            FoodLogEntry entry = entries.get(i);
+            int index = i;
             String time = entry.epochMillis() > 0
-                    ? new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(entry.epochMillis())) + " "
-                    : "";
-            labels.addView(text(time + entry.label(), 14, Typeface.BOLD, INK));
-            labels.addView(text(entry.summary(), 11, Typeface.NORMAL, MUTED));
-            row.addView(labels,
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            row.addView(button("撤销", Color.rgb(236, 240, 234), CORAL,
-                    v -> confirmUndoFoodEntry(index, entry)),
-                    new LinearLayout.LayoutParams(dp(56), dp(34)));
-            box.addView(row);
+                    ? new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(entry.epochMillis())) : "";
+            box.addView(space(12));
+            box.addView(text((entry.mealSlot() + "   " + time).trim(), 13, Typeface.BOLD, GREEN));
+            box.addView(space(4));
+            box.addView(text(entry.label(), 16, Typeface.BOLD, INK));
+            box.addView(text(entry.summary(), 13, Typeface.NORMAL, MUTED));
+            box.addView(space(8));
+            LinearLayout actions = new LinearLayout(this);
+            actions.addView(button("编辑", GREEN_SOFT, GREEN, v -> editMealNote(index, entry)),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+            actions.addView(button("撤销", BG, INK, v -> confirmUndoFoodEntry(index, entry)),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            box.addView(actions);
         }
         return box;
     }
@@ -8594,8 +9102,7 @@ public final class MainActivity extends Activity {
     private void confirmUndoFoodEntry(final int index, final FoodLogEntry entry) {
         new AlertDialog.Builder(this)
                 .setTitle("撤销 · " + entry.label())
-                .setMessage("今天的记录会减去：" + entry.summary()
-                        + "\n\n手动改过的克数不会被减成负数，最多减到 0。")
+                .setMessage(entry.hasNutrition() ? "今天的记录会减去 " + entry.summary() : "从今天的饮食中移除这一笔？")
                 .setNegativeButton("不撤", null)
                 .setPositiveButton("撤销", (d, w) -> {
                     // 视图可能停在昨天或已被别处改过，对不上就重画，别撤错一笔
@@ -8650,9 +9157,13 @@ public final class MainActivity extends Activity {
      * 折算成宝塔生重由预设或 AI 完成。
      */
     private void renderQuickLog() {
-        currentTab = "food";
-        clear();
-        content.addView(title("记一餐", "外卖、零食、估不准克数的一餐都在这里"));
+        enterFoodPage(true);
+        content.addView(title("常吃与份量估算", "先选择食物，再确认记入"));
+        content.addView(button("‹ 返回饮食", GREEN_SOFT, GREEN, v -> {
+            harvestMealEstimate();
+            renderFood();
+        }), fullButton());
+        content.addView(space(8));
 
         LinearLayout why = card();
         why.addView(section("不用你换算"));
@@ -8694,8 +9205,9 @@ public final class MainActivity extends Activity {
         content.addView(button("返回", Color.rgb(236, 240, 234), INK, v -> {
             harvestMealEstimate();
             renderFood();
-        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         renderBottomNav();
+        scrollToTop();
     }
 
     private View mealPresetRow(final MealPreset preset) {
@@ -8719,7 +9231,7 @@ public final class MainActivity extends Activity {
             harvestMealEstimate();
             mealDraft.addServing(preset);
             renderQuickLog();
-        }), new LinearLayout.LayoutParams(dp(46), dp(36)));
+        }), new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
     }
 
@@ -8731,34 +9243,34 @@ public final class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(3), 0, dp(3));
+            row.setPadding(0, dp(4), 0, dp(4));
             row.addView(text(preset.name() + " " + mealDraft.servingLabel(preset), 14, Typeface.BOLD, INK),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(button("−", Color.rgb(236, 240, 234), INK, v -> {
                 harvestMealEstimate();
                 mealDraft.adjust(preset, -1);
                 renderQuickLog();
-            }), new LinearLayout.LayoutParams(dp(42), dp(34)));
-            row.addView(space(6), new LinearLayout.LayoutParams(dp(6), 1));
+            }), new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
             row.addView(button("＋", GREEN_SOFT, GREEN, v -> {
                 harvestMealEstimate();
                 mealDraft.adjust(preset, 1);
                 renderQuickLog();
-            }), new LinearLayout.LayoutParams(dp(42), dp(34)));
+            }), new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
             card.addView(row);
         }
         if (mealDraft.hasEstimate()) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(3), 0, dp(3));
+            row.setPadding(0, dp(4), 0, dp(4));
             row.addView(text(mealDraft.estimateLabel(), 14, Typeface.BOLD, BLUE),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(button("移除", Color.rgb(236, 240, 234), INK, v -> {
                 harvestMealEstimate();
                 mealDraft.clearEstimate();
                 renderQuickLog();
-            }), new LinearLayout.LayoutParams(dp(60), dp(34)));
+            }), new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             card.addView(row);
         }
         card.addView(space(8));
@@ -8772,10 +9284,10 @@ public final class MainActivity extends Activity {
             harvestMealEstimate();
             mealDraft.clear();
             renderQuickLog();
-        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         actions.addView(button("确认记入今天", GREEN, Color.WHITE, v -> applyMealDraft()),
-                new LinearLayout.LayoutParams(0, dp(46), 2f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
         card.addView(actions);
         return card;
     }
@@ -8803,15 +9315,15 @@ public final class MainActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.addView(button("按描述估算", BLUE, Color.WHITE, v -> estimateMealFromText()),
-                new LinearLayout.LayoutParams(0, dp(46), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
         actions.addView(button("拍照/选图估算", BLUE, Color.WHITE, v -> pickMealPhoto()),
-                new LinearLayout.LayoutParams(0, dp(46), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(actions);
         if (!aiConfigured()) {
             card.addView(space(6));
             card.addView(text("需要先在设置里开启 AI 并填 Key；描述和照片会发送到 Google Gemini。"
-                    + "不想联网就用上面的预设，效果够用。", 11, Typeface.NORMAL, MUTED));
+                    + "不想联网就用下方的预设，效果够用。", 11, Typeface.NORMAL, MUTED));
         }
         return card;
     }
@@ -8827,8 +9339,8 @@ public final class MainActivity extends Activity {
             return;
         }
         DayFoodLog log = todayLog();
-        log.record(new FoodLogEntry("记一餐 · " + mealDraft.itemsLabel(), mealDraft.totalKcal(),
-                0, 0, mealDraft.totalGrams(), "", System.currentTimeMillis()));
+        log.record(new FoodLogEntry(mealDraft.itemsLabel(), mealDraft.totalKcal(),
+                0, 0, mealDraft.totalGrams(), "", System.currentTimeMillis(), currentMealSlot()));
         String summary = mealDraft.summary();
         mealDraft.clear();
         mealEstimateText = "";
@@ -8955,7 +9467,7 @@ public final class MainActivity extends Activity {
             grams.clear();
         }
         if (grams.isEmpty()) {
-            Toast.makeText(this, "没能拆出宝塔类别，可改用上面的预设", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "没能拆出食物类别，可改用下方的预设", Toast.LENGTH_LONG).show();
             return;
         }
         // 全谷物是谷类的子集，AI 偶尔会写反，这里兜住以免打卡出现子集大于父集。
@@ -9028,19 +9540,19 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.addView(button("看做法", BLUE, Color.WHITE, v -> renderBuiltinRecipeDetail(recipe)),
-                new LinearLayout.LayoutParams(0, dp(40), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         row.addView(button("记入今日", GREEN, Color.WHITE, v -> markRecipeEaten(recipe)),
-                new LinearLayout.LayoutParams(0, dp(40), 1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(row);
         return box;
     }
 
     private void markRecipeEaten(BuiltinRecipe recipe) {
         todayLog().record(new FoodLogEntry(recipe.name(), recipe.kcal(), recipe.proteinG(),
-                recipe.fiberG(), recipe.allGroupGrams(), recipe.id(), System.currentTimeMillis()));
+                recipe.fiberG(), recipe.allGroupGrams(), recipe.id(), System.currentTimeMillis(), currentMealSlot()));
         saveState();
-        Toast.makeText(this, "已记入：" + recipe.name() + "（记错了可在今日打卡里撤销）",
+        Toast.makeText(this, "已记入：" + recipe.name() + "（可在饮食中撤销）",
                 Toast.LENGTH_SHORT).show();
         if ("food".equals(currentTab)) {
             renderFood();
@@ -9049,14 +9561,10 @@ public final class MainActivity extends Activity {
 
     /** 我的菜谱也能一键记入今日，走的是同一条可撤销的记录路径。 */
     private void markRecipeEaten(Recipe recipe) {
-        if (!recipe.hasNutrition()) {
-            Toast.makeText(this, "这道菜还没有营养估算，先估算一次再记入", Toast.LENGTH_SHORT).show();
-            return;
-        }
         todayLog().record(new FoodLogEntry(recipe.name, recipe.kcal, recipe.proteinG,
-                recipe.fiberG, recipe.groupGrams, recipe.builtinId, System.currentTimeMillis()));
+                recipe.fiberG, recipe.groupGrams, recipe.builtinId, System.currentTimeMillis(), currentMealSlot()));
         saveState();
-        Toast.makeText(this, "已记入：" + recipe.name + "（记错了可在今日打卡里撤销）",
+        Toast.makeText(this, "已记入：" + recipe.name + "（可在饮食中撤销）",
                 Toast.LENGTH_SHORT).show();
         renderFood();
     }
@@ -9132,8 +9640,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderBuiltinRecipeDetail(final BuiltinRecipe recipe) {
-        currentTab = "food";
-        clear();
+        enterFoodPage(true);
         content.addView(title(recipe.name(), join(recipe.mealSlots()) + " · " + join(recipe.tags())));
 
         LinearLayout macro = card();
@@ -9184,7 +9691,6 @@ public final class MainActivity extends Activity {
         LinearLayout actions = card();
         actions.addView(button("我吃了这份 · 记入今日", GREEN, Color.WHITE, v -> {
             markRecipeEaten(recipe);
-            renderFood();
         }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         actions.addView(space(8));
         Recipe saved = savedCopyOfBuiltin(recipe.id());
@@ -9202,7 +9708,7 @@ public final class MainActivity extends Activity {
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
             actions.addView(space(8));
         }
-        actions.addView(button("返回", Color.rgb(236, 240, 234), INK, v -> renderFood()),
+        actions.addView(button("返回", Color.rgb(236, 240, 234), INK, v -> renderMealIdeas()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         content.addView(actions);
         renderBottomNav();
@@ -9654,6 +10160,8 @@ public final class MainActivity extends Activity {
      */
     private void generateProgram(PlanGoal goal, TrainingLevel level, int days,
             List<Integer> weekdays) {
+        if (inSession) { renderSession(); return; }
+        final int generation = ++planGeneration;
         final TrainingProgram target = new ProgramBuilder().build(goal, level, days, assessmentCap());
         List<Integer> picked = new ArrayList<Integer>(weekdays);
         Collections.sort(picked);
@@ -9681,6 +10189,7 @@ public final class MainActivity extends Activity {
         geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
+                if (generation != planGeneration || inSession || isDestroyed()) return;
                 Map<String, Map<String, List<String>>> preferences = parseProgramAi(text, target);
                 aiThinking = false;
                 applyGeneratedProgram(target, finalWeekdays, preferences, preferences != null);
@@ -9688,6 +10197,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onError(String message) {
+                if (generation != planGeneration || inSession || isDestroyed()) return;
                 aiThinking = false;
                 Toast.makeText(MainActivity.this, "AI 暂时不可用（" + message + "），已用本地编排",
                         Toast.LENGTH_LONG).show();
@@ -10452,8 +10962,8 @@ public final class MainActivity extends Activity {
     }
 
     private long startOfThisWeekMillis() {
-        return ProgramSchedule.startOfWeek(todayEpochDay()) * 86_400_000L
-                - java.util.TimeZone.getDefault().getRawOffset();
+        return LocalDate.ofEpochDay(ProgramSchedule.startOfWeek(todayEpochDay()))
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
     private TrainingLevel currentLevel() {
@@ -10660,14 +11170,14 @@ public final class MainActivity extends Activity {
 
     private void renderBottomNav() {
         bottomNav.removeAllViews();
-        navItem("今天", "training", R.drawable.ic_nav_train, v -> renderTraining());
-        navItem("动作库", "library", R.drawable.ic_nav_library, v -> renderLibrary(libraryFilter));
-        navItem("记录", "records", R.drawable.ic_nav_records, v -> renderRecords());
-        navItem("吃什么", "food", R.drawable.ic_nav_food, v -> renderFood());
+        navItem("今天", "today", R.drawable.ic_nav_today, v -> renderToday());
+        navItem("训练", "training", R.drawable.ic_nav_train, v -> renderTraining());
+        navItem("饮食", "food", R.drawable.ic_nav_food, v -> renderFood());
+        navItem("回顾", "records", R.drawable.ic_nav_records, v -> renderRecords());
     }
 
     private void navItem(String label, String tab, int iconRes, View.OnClickListener listener) {
-        boolean active = currentTab.equals(tab);
+        boolean active = currentTab.equals(tab) || ("training".equals(tab) && "library".equals(currentTab));
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
@@ -10720,7 +11230,7 @@ public final class MainActivity extends Activity {
             gear.setPadding(dp(9), dp(9), dp(9), dp(9));
             gear.setContentDescription("设置");
             gear.setOnClickListener(v -> renderSettings());
-            LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(dp(48), dp(48));
             gearLp.setMargins(dp(8), 0, 0, 0);
             row.addView(gear, gearLp);
         }
@@ -10732,7 +11242,7 @@ public final class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         card.setBackground(bg(SURFACE, dp(16), SURFACE, 0));
-        card.setElevation(dp(3));
+        card.setElevation(0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.setMargins(dp(2), dp(7), dp(2), dp(9));
@@ -10749,7 +11259,7 @@ public final class MainActivity extends Activity {
 
     private boolean hasEffectiveMedia(Exercise exercise) {
         String media = effectiveMedia(exercise);
-        return media != null && media.length() > 0;
+        return media != null && !media.isEmpty() && (!isPackagedMedia(media) || packagedMediaResId(media) != 0);
     }
 
     private View mediaStrip(final Exercise exercise) {
@@ -10788,6 +11298,7 @@ public final class MainActivity extends Activity {
         } else {
             String label = hasEffectiveMedia(exercise) && isLocalUri(media) && !localReadable
                     ? "本地示范已失效\n点此重新选择"
+                    : isPackagedMedia(media) ? "待修旧图未收录\n可在管理中重新添加示范"
                     : hasEffectiveMedia(exercise) ? "打开动作来源" : "暂无动作示范\n请查看下方文字要点";
             TextView placeholder = text(label, 15, Typeface.NORMAL, MUTED);
             placeholder.setGravity(Gravity.CENTER);
@@ -11036,7 +11547,7 @@ public final class MainActivity extends Activity {
             }
             return roundedMedia(web, heightPx);
         }
-        return mediaStrip(exercise, true);
+        return mediaStrip(exercise, hasEffectiveMedia(exercise));
     }
 
     private boolean isPackagedMedia(String value) {
@@ -11399,7 +11910,7 @@ public final class MainActivity extends Activity {
         Button chip = button(label, selected ? GREEN : Color.rgb(236, 240, 234),
                 selected ? Color.WHITE : INK, listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.setMargins(0, 0, dp(8), dp(8));
         chip.setLayoutParams(params);
         chip.setMinWidth(dp(58));
@@ -11407,14 +11918,26 @@ public final class MainActivity extends Activity {
     }
 
     private Button button(String label, int bgColor, int textColor, View.OnClickListener listener) {
-        Button button = new Button(this);
+        Button button = new Button(this) {
+            @Override public void setLayoutParams(ViewGroup.LayoutParams params) {
+                // Older screens specify fixed heights even for multiline buttons.
+                if (params.height > 0) {
+                    setMinHeight(Math.max(dp(48), params.height));
+                    params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                }
+                if (params.width > 0 && params.width < dp(48)) params.width = dp(48);
+                super.setLayoutParams(params);
+            }
+        };
         button.setText(label);
         button.setTextSize(14);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setAllCaps(false);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(10), 0, dp(10), 0);
-        button.setMinHeight(dp(38));
+        button.setStateListAnimator(null);
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+        button.setMinWidth(dp(48));
+        button.setMinHeight(dp(48));
         restyleButton(button, bgColor, textColor);
         button.setOnClickListener(listener);
         return button;
@@ -11422,7 +11945,7 @@ public final class MainActivity extends Activity {
 
     private void restyleButton(Button button, int bgColor, int textColor) {
         boolean lightBg = isLight(bgColor);
-        GradientDrawable shape = bg(bgColor, dp(10), lightBg ? LINE : bgColor, lightBg ? 1 : 0);
+        GradientDrawable shape = bg(bgColor, dp(14), lightBg ? LINE : bgColor, lightBg ? 1 : 0);
         int ripple = lightBg ? Color.argb(28, 0, 0, 0) : Color.argb(60, 255, 255, 255);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), shape, null));
         button.setTextColor(textColor);
@@ -11536,7 +12059,7 @@ public final class MainActivity extends Activity {
         private final List<RecipeStep> steps = new ArrayList<RecipeStep>();
         /** 收进来的循证食谱 id：非空表示这道菜有科学依据可查，也用来去重。 */
         private String builtinId = "";
-        /** 营养估算：知道了才能按热量推荐、才能一键记入今日。0 表示未知。 */
+        /** 营养估算：估算后可按热量推荐。0 表示未知。 */
         private int kcal;
         private int proteinG;
         private int fiberG;

@@ -1,0 +1,314 @@
+[
+  {
+    "local_id": "exercise_bodyweight_squat",
+    "name": "徒手深蹲",
+    "provider": "Workout Guide",
+    "license": "CC-BY-SA-4.0",
+    "note": "原图顺序已反转，待核对脚掌和膝部位置。",
+    "frames": [
+      {
+        "file": "exercise_bodyweight_squat_0.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/bodyweight-squat/frame-3.svg",
+        "source_sha256": "64f61370d595d66b9249c2a5383fb6662417425d5df3cab43cb80ab431a26e7d",
+        "sha256": "b1de7a3c409dc3235dc3e2775df7272b46df7d267a7b76a62379b26b2058bd16"
+      },
+      {
+        "file": "exercise_bodyweight_squat_1.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/bodyweight-squat/frame-2.svg",
+        "source_sha256": "5a17616e0e035ca386c79cc2a7977eec399cf69314279c09f5aad103714a0e1e",
+        "sha256": "7531f4adb8bbf67d586446cf19aab73f818756c90c936e1f75377858050e002f"
+      },
+      {
+        "file": "exercise_bodyweight_squat_2.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/bodyweight-squat/frame-1.svg",
+        "source_sha256": "eb098cb6d5117b477759368678e1a4ee00397c4f4ba8a862509b24bae4cb2f9e",
+        "sha256": "3fd61135e18e425ad7693159fa9842dfd41ab004d7f96fd45bca2e8ef83d273b"
+      }
+    ]
+  },
+  {
+    "local_id": "exercise_jumping_jack",
+    "name": "开合跳",
+    "provider": "Workout Guide",
+    "license": "CC-BY-SA-4.0",
+    "note": "原图顺序已反转，待核对双脚落点和双臂开合。",
+    "frames": [
+      {
+        "file": "exercise_jumping_jack_0.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/jumping-jack/frame-3.svg",
+        "source_sha256": "132bceac629a02b9bda13bc609309ddfc22a81177602171599572dd75ca1eefd",
+        "sha256": "56414057b692cdd53de8f20290f442c524e232c4cf96c238e197ab42671290da"
+      },
+      {
+        "file": "exercise_jumping_jack_1.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/jumping-jack/frame-2.svg",
+        "source_sha256": "b69e2176c17c60b913d0f4409ab3a90da4fbe50669fb43a659f0286d3e8d8ec1",
+        "sha256": "8520aa504c867127a6b5133a5c73a5d31e859c7e66463fffa9118fcee9574fd5"
+      },
+      {
+        "file": "exercise_jumping_jack_2.png",
+        "source": "https://raw.githubusercontent.com/bryllim/workout-guide/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/jumping-jack/frame-1.svg",
+        "source_sha256": "98fb9a29a8401ba9db367f62db7fb415b1233fd0cc7c40e1f7c634d3481d9d31",
+        "sha256": "2ea7026564547c9749b195bd2cf65ad4b28255cbe362e1e8e160140df0891741"
+      }
+    ]
+  },
+  {
+    "local_id": "exercise_kettlebell_deadlift",
+    "name": "壶铃硬拉",
+    "provider": "wger",
+    "license": "CC-BY-SA-4.0",
+    "note": "同一张图包含两个姿势，待核对壶铃起点和握法。",
+    "frames": [
+      {
+        "file": "exercise_kettlebell_deadlift_0.png",
+        "source": "https://wger.de/media/exercise-images/1003/772d6e47-3865-4944-9255-7435d0b06782.png",
+        "source_sha256": "be237ddda3a3b3af6e3eee5004eaf1fd92d72980779184f55198a29998a5cc48",
+        "sha256": "be237ddda3a3b3af6e3eee5004eaf1fd92d72980779184f55198a29998a5cc48"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0493",
+    "name": "上斜俯卧撑",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "需稳固踏台，待核对双手支点和台面高度。",
+    "frames": [
+      {
+        "file": "dataset_1324_0493_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0493/frame-00.svg",
+        "source_sha256": "d8d50c577c19351ed0bd7e119ebf8da0f6db8ffd2ce98a2f166d878dc10c8e3c",
+        "sha256": "c5975742a221c060b9bde048e1b38908bfce6b960c7d8f54786b280bdbac4455"
+      },
+      {
+        "file": "dataset_1324_0493_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0493/frame-01.svg",
+        "source_sha256": "0cdce46458a4d5e78940b2f39052a8b4255a827c46c6a331bf7ed7614b7ae781",
+        "sha256": "e9e220d13edee8dcb504b48880cf6022084a0bb9465d3e3113a3830a71a82759"
+      },
+      {
+        "file": "dataset_1324_0493_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0493/frame-02.svg",
+        "source_sha256": "c27c75713c5a7aab2832635c2cdd7793fa5bd5561dd6894936c3069b7b45e768",
+        "sha256": "7fc283d0a9daf1208b443d9136e8d0831729adaf32fecdbc82bf1eb5aec12417"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0289",
+    "name": "哑铃卧推",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "需平板训练凳，待核对背部支撑和哑铃轨迹。",
+    "frames": [
+      {
+        "file": "dataset_1324_0289_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0289/frame-00.svg",
+        "source_sha256": "10b9ce87577d772363222547c0c5a72021e3846692ebb8530ba6fbffb5e94656",
+        "sha256": "62298e501ee9a26a1bc0b3ef3768675b1e0e9c50c5e98ee8264c29bfd06dad8b"
+      },
+      {
+        "file": "dataset_1324_0289_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0289/frame-01.svg",
+        "source_sha256": "08603c651450276ec7d69ee6b3387be3e81752776d292b1128313b817aeda7c0",
+        "sha256": "f341f847c5763663c8b8630a7f1f5c74460c462c4e1ad20a8c9451232439e80b"
+      },
+      {
+        "file": "dataset_1324_0289_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0289/frame-02.svg",
+        "source_sha256": "2895161df43b46c8dcf40d05a195d366772a3ff11f0f45d1ace6666510db2dee",
+        "sha256": "b552b0251652660acca9bd5d4aa14dc7091f773e38fa6fc74cd78b4bbda2d5ef"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0336",
+    "name": "哑铃弓步",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "待核对持铃位置与前跨方向。",
+    "frames": [
+      {
+        "file": "dataset_1324_0336_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0336/frame-00.svg",
+        "source_sha256": "2eb7210888ba462528e44a6b030673bf72778d64e88ce40515e22df686749e92",
+        "sha256": "506fcff03450676b5b440c7834f2856185502c5860e266b242ba7801210fd6d8"
+      },
+      {
+        "file": "dataset_1324_0336_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0336/frame-01.svg",
+        "source_sha256": "77b91aeeecf844d4e3ff57c840168faffdff86af97c5ccf3bb84be9dccc6b946",
+        "sha256": "08f2fee78cf3235355d9bcfdfd6e4227f126953b25f512893439a98fd7caa5f5"
+      },
+      {
+        "file": "dataset_1324_0336_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0336/frame-02.svg",
+        "source_sha256": "df45fc938d499d3b24c7c4bbd9e50ae08bcba263a1493a4821de39169e7f100a",
+        "sha256": "201886b413c6544b29cab874b18c710e78dd8c5d6d40d113f603544bbaa4771f"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0381",
+    "name": "哑铃后撤弓步",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "待核对两侧顺序与后撤方向。",
+    "frames": [
+      {
+        "file": "dataset_1324_0381_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0381/frame-00.svg",
+        "source_sha256": "78aa941a5a8a5b50dab960efb4e323cb043d10d19e94fb2fc45acae9d1db2d7c",
+        "sha256": "8ff15647a93c38a0c45b17691d1b652fbe8d8f0c400b9d07020c093e36c36493"
+      },
+      {
+        "file": "dataset_1324_0381_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0381/frame-01.svg",
+        "source_sha256": "ea4bef29e62be1a00a6471a2c4a6504709f806dca35c66faae46f37c926e8720",
+        "sha256": "0bda94ff84e61f50b9708c5ddbb2d0720d2ce5908a8915bb45245435b6b69285"
+      },
+      {
+        "file": "dataset_1324_0381_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0381/frame-02.svg",
+        "source_sha256": "735256bd0b8f8a01b17d61a734d1ef8df8a0045b290215f3535b415201539ae5",
+        "sha256": "29eec3104b7699b3a1a6dcf95d057d81622e6486ed70e9b983b23b7398039d85"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0413",
+    "name": "哑铃深蹲",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "上游目标肌群与本地不同，待核对动作变式。",
+    "frames": [
+      {
+        "file": "dataset_1324_0413_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0413/frame-00.svg",
+        "source_sha256": "b686b5a826bf22a9ea83725823386a4aa8c7b1f6d2872a1d2f2e543b581df9dd",
+        "sha256": "bb7f2ec49ad754860356312a3d5633252b974692460082785210a61608f5c569"
+      },
+      {
+        "file": "dataset_1324_0413_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0413/frame-01.svg",
+        "source_sha256": "41b88a2853a9345df772f43d4c9e8a634c4dfa8054bc71d836461db819c4b1da",
+        "sha256": "34b7fb1610bb481a4c83a1aea8deec1b4905bcd30b7db48eed079ecef8177437"
+      },
+      {
+        "file": "dataset_1324_0413_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0413/frame-02.svg",
+        "source_sha256": "6fe1ddbd5a88ea69acf7eb545d928a98b8f9125334b9bc3746eea35185286ef9",
+        "sha256": "cf25d42d64c513db8c291ec90c41296e2b2f72aaba5e3ae70ed581df0ac78fe6"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0417",
+    "name": "哑铃站立提踵",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "待核对前脚掌支点和提踵幅度。",
+    "frames": [
+      {
+        "file": "dataset_1324_0417_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0417/frame-00.svg",
+        "source_sha256": "2655c9dc0eabe08f1a70cdb494ea0b1ca9a1ea97154a64b8646f355d148c0e5c",
+        "sha256": "128d2e3da0aa6b462468f788de650fab4bb380760f75cbc9a73d9515c6efbe0f"
+      },
+      {
+        "file": "dataset_1324_0417_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0417/frame-01.svg",
+        "source_sha256": "fef8a7c3ac7c0fee01bfbe6463583c132e002773d3b26e54c03e30fff637a277",
+        "sha256": "29443457bb9fae1fa5d896e64ca4094f1f27522b2a8e97df26356369accf2461"
+      },
+      {
+        "file": "dataset_1324_0417_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0417/frame-02.svg",
+        "source_sha256": "b4eb01bf770de4581288141a2c1d842a602ce7b93598473d3d6f7913461b0f48",
+        "sha256": "adcd87579bc7a44fac8ff56ac4420e06d2bb2411b83ce710023b850aa4a3cb80"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_1459",
+    "name": "哑铃罗马尼亚硬拉",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "另有同名动作，待核对变式和哑铃轨迹。",
+    "frames": [
+      {
+        "file": "dataset_1324_1459_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/1459/frame-00.svg",
+        "source_sha256": "d05d0bf246836ff21a1ac75a242d91f0396bb07f001bc907cd809b03fab732eb",
+        "sha256": "4ba7e1f51389bfad1e040adc7118a307c0002fca2a0de6e34d60516eb7026827"
+      },
+      {
+        "file": "dataset_1324_1459_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/1459/frame-01.svg",
+        "source_sha256": "5da2b5e1ed61dacd1cf6f8e289d146a09fd819acb6686b017b6f7d188b2c3a9d",
+        "sha256": "9a0ce737ddb2dc5c75c178506abef2f98e7884f995ad41845d9b25e1c0ea8ce4"
+      },
+      {
+        "file": "dataset_1324_1459_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/1459/frame-02.svg",
+        "source_sha256": "da90153451d2a9f6fe45652f883ac7e62d38fa85ab795ae6eca380224e67c06b",
+        "sha256": "22be695a4370a9c6cb0d1f0d00fffa1f55b5c2d7d0115260ccd967a824f06d3a"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0805",
+    "name": "悬挂带腹部前伸",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "需悬挂带，上游仅标自重。待核对锚点和支撑位置。",
+    "frames": [
+      {
+        "file": "dataset_1324_0805_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0805/frame-00.svg",
+        "source_sha256": "ecbbb23b179f837cd3e2cf40cb652ee8fb61beb0bbbb1b117b0fb2af4f48800b",
+        "sha256": "d9e7a4c69955fe70ecc46b24f7481df25393b1273caef0715ae8bfd6bd4425a0"
+      },
+      {
+        "file": "dataset_1324_0805_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0805/frame-01.svg",
+        "source_sha256": "acd166cb883b38497b52332feb100424fd80454eed7a5446fd84e8c1a3d9d50b",
+        "sha256": "b7cd1df0ee52081641e80ef5c2676705b8fe86719a3a24dd1683e893dd3a9eeb"
+      },
+      {
+        "file": "dataset_1324_0805_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0805/frame-02.svg",
+        "source_sha256": "5c6aebfa6730658bbc92bdc5cc733ca345cc8af2209c30a8c12bd48d43e3d079",
+        "sha256": "b7c225d849c3ebe813fb2a049ae895b54419c403854d6b45b4cc31df76c89613"
+      }
+    ]
+  },
+  {
+    "local_id": "dataset_1324_0809",
+    "name": "悬挂带分腿蹲",
+    "provider": "Flow",
+    "license": "CC0-1.0",
+    "note": "需悬挂带，上游仅标自重。待核对脚托和锚点。",
+    "frames": [
+      {
+        "file": "dataset_1324_0809_0.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0809/frame-00.svg",
+        "source_sha256": "124449c98ba2f1dfb6c1953c938cd75072b6dfb850e5388ded50465b9bd4637b",
+        "sha256": "915e437be8501fb631f364c13788deba8cac0db5633de2abec3b602bf3e0885d"
+      },
+      {
+        "file": "dataset_1324_0809_1.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0809/frame-01.svg",
+        "source_sha256": "1534319010a97ab698e1a4b01b86362508cf42edc7d36736125683ae621ecb85",
+        "sha256": "19a6ca704d582008e4b5742f6fddbcc75bc3eaf078dc8b7c8581a444d584fca5"
+      },
+      {
+        "file": "dataset_1324_0809_2.png",
+        "source": "https://raw.githubusercontent.com/ozansozuozgit/flow-exercise-dataset/961bb2739015da373daa43b960c28ee839fe93e6/assets/0809/frame-02.svg",
+        "source_sha256": "2e9a0508636501f2ac4a5edd71cb2854c88239186082937d68991fbe144e24c9",
+        "sha256": "22978f6628e7f9bb767ee45443f3874c6497086e62f9a865f8acf55a6b5c0084"
+      }
+    ]
+  }
+]

@@ -15,28 +15,46 @@ The upstream images and GIFs are copyrighted by Gym visual and are explicitly
 excluded from this app because cloning the repository does not grant a reuse
 license for that media.
 
-## Free Exercise DB
+## Candidate pose gallery
 
-For exercises with an exact English-name match, this app uses both public-domain
-start/end frames from
-[`yuhonas/free-exercise-db`](https://github.com/yuhonas/free-exercise-db) at
-commit `b0eed061e1c832b3ed815fbaa4b45b3cdc14df49`. That project releases its
-dataset and images into the public domain under the Unlicense. The full license
-is packaged at `app/src/main/assets/licenses/free-exercise-db-UNLICENSE.txt`.
+The separate offline gallery under `app/src/main/assets/motion_candidates/`
+is for comparison only. These images carry no training approval. Its
+[index](app/src/main/assets/motion_candidates/index.json) records the source
+URL, original and bundled SHA-256, license and local identifier for each item.
+SVG poses were rendered at 480 × 480 on transparent canvases. Loops show
+discrete images with no generated intermediate poses.
 
-The app's import script converts those public-domain frame pairs into 113
-original looping previews. The remaining imported exercises use the app's own
-anatomical motion frames: start/end illustration pairs generated for this app,
-then interpolated into a smooth loop with dense optical flow (a single source
-frame is warped per step, never a blend of two, to avoid ghosting). Frames are
-normalized onto a fixed white canvas with the target muscle group tinted red.
-Every imported exercise therefore has an offline animation.
+- **Workout Guide** © 2026 Bryl Lim. [Bodyweight Squat](https://github.com/bryllim/workout-guide/tree/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/bodyweight-squat)
+  and [Jumping Jack](https://github.com/bryllim/workout-guide/tree/aac599224bb9780305239607ef98540b7e0ce389/packages/workout-guide/assets/jumping-jack)
+  each use three SVG poses, rendered to PNG and presented in reverse file order.
+  The source and these adapted images are licensed under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  See the [asset license](https://github.com/bryllim/workout-guide/blob/aac599224bb9780305239607ef98540b7e0ce389/LICENSE-ASSETS)
+  and [original attribution](https://github.com/bryllim/workout-guide/blob/aac599224bb9780305239607ef98540b7e0ce389/ATTRIBUTION.md).
+- **wger**. [Kettlebell deadlifts](https://wger.de/media/exercise-images/1003/772d6e47-3865-4944-9255-7435d0b06782.png),
+  [image record 685](https://wger.de/api/v2/exerciseimage/685/),
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+  The API identifies the image as AI-generated and lists no individual author.
+  Original PNG unchanged, both positions in one frame.
+- **Flow Exercise Dataset**. [Source artwork](https://github.com/ozansozuozgit/flow-exercise-dataset/tree/961bb2739015da373daa43b960c28ee839fe93e6/assets)
+  for IDs 0289, 0336, 0381, 0413, 0417, 0493, 0805, 0809 and 1459.
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) applies to
+  the rights Flow can dedicate. The preview silhouettes were produced using
+  generative tools. Original prompting and provenance records are incomplete.
+  See the [artwork terms](https://github.com/ozansozuozgit/flow-exercise-dataset/blob/961bb2739015da373daa43b960c28ee839fe93e6/ARTWORK-LICENSE)
+  and [source limitations](https://github.com/ozansozuozgit/flow-exercise-dataset/blob/961bb2739015da373daa43b960c28ee839fe93e6/NOTICE.md).
+  Only the illustrations are used. The app retains its own equipment and
+  exercise definitions.
 
-All media is 480x480 animated WebP that loops infinitely (decoded natively by
-Android's `ImageDecoder`, hence `minSdkVersion` 28). No upstream Gym visual
-pixels are included in the imported dataset media; the anatomical illustrations
-are generated assets owned by this app, not copied from the excluded upstream
-media.
+## Historical Free Exercise DB mapping
 
-The animations are movement aids, not a claim that the pictured pose is a
-substitute for professional technique review.
+The original importer matched 113 English names against
+[`yuhonas/free-exercise-db`](https://github.com/yuhonas/free-exercise-db)
+at commit `b0eed061e1c832b3ed815fbaa4b45b3cdc14df49`.
+Its JSON uses the Unlicense. The [upstream image notice](https://github.com/yuhonas/free-exercise-db#license--attribution)
+warns that the same assumption cannot be made for photographs. Do not infer
+permission to redistribute photographs from the JSON license or from an old
+name match. The old mapping and import-time counts do not identify the
+current pixels. The default APK bundles the fingerprinted exercise
+illustrations selected from the review ledger. The complete source directory
+is retained for local review and should not be distributed as a media pack.

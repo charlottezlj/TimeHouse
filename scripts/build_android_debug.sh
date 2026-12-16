@@ -40,7 +40,12 @@ done
 rm -rf "$BUILD"
 mkdir -p "$BUILD/compiled" "$BUILD/generated" "$BUILD/classes" "$BUILD/dex" "$ROOT/build"
 
-"$AAPT2" compile --dir "$ROOT/app/src/main/res" -o "$BUILD/compiled/resources.zip"
+# The review workspace keeps all original media. Only fingerprinted animations
+# go into public builds. TIMEHOUSE_MEDIA=full is for private historical QA.
+MEDIA_MODE="${TIMEHOUSE_MEDIA:-reviewed}"
+PYTHON="${PYTHON:-python3}"
+"$PYTHON" "$ROOT/scripts/stage_motion_resources.py" --mode "$MEDIA_MODE" --stage "$BUILD/res" >&2
+"$AAPT2" compile --dir "$BUILD/res" -o "$BUILD/compiled/resources.zip"
 
 "$AAPT2" link \
   -I "$ANDROID_JAR" \
@@ -86,4 +91,5 @@ fi
   "$BUILD/aligned.apk"
 
 "$APKSIGNER" verify --print-certs "$OUT_APK" >/dev/null
+"$PYTHON" "$ROOT/scripts/stage_motion_resources.py" --mode "$MEDIA_MODE" --check-apk "$OUT_APK" >&2
 echo "$OUT_APK"

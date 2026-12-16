@@ -9,8 +9,14 @@ import com.restartday.fitness.domain.Prescription;
 /** One editor shared by previews, active training, routines and recorded results. */
 final class WorkoutDoseEditor {
     interface Save { void save(Prescription dose, int restAfter, String weight, int completed); }
+    interface RecordSave { void save(Prescription dose, int restAfter, String weight, int completed, String actual); }
     static void show(Context context, String name, Prescription initial, int after, String load,
             int completed, int minimumSets, Save save) {
+        showRecord(context, name, initial, after, load, completed, minimumSets, "",
+                (p, rest, weight, count, actual) -> save.save(p, rest, weight, count));
+    }
+    static void showRecord(Context context, String name, Prescription initial, int after, String load,
+            int completed, int minimumSets, String actual, RecordSave save) {
         LinearLayout box = new LinearLayout(context); box.setOrientation(LinearLayout.VERTICAL);
         int padding = (int) (18 * context.getResources().getDisplayMetrics().density);
         box.setPadding(padding, 0, padding, padding);
@@ -23,6 +29,14 @@ final class WorkoutDoseEditor {
         EditText sets = field(box, "计划组数", initial != null ? "" + initial.sets()
                 : completed > 0 ? "" + completed : "", true);
         EditText done = completed < 0 ? null : field(box, "实际完成组数", "" + completed, true);
+        EditText result = completed < 0 ? null : field(box, "实际次数与重量（选填）", actual, false);
+        if (result != null) {
+            result.setSingleLine(false);
+            result.setHint("例如  第一组 10 次，第二组 8 次");
+            TextView explanation = new TextView(context);
+            explanation.setText("下方是目标安排，未填的实际次数与重量保持空白。");
+            box.addView(explanation);
+        }
         CheckBox timed = new CheckBox(context); timed.setText("按秒计时"); timed.setChecked(initial != null && initial.kind() == Prescription.Kind.HOLD); box.addView(timed);
         EditText dose = field(box, "每组次数或秒数", initial == null ? "" : initial.kind() == Prescription.Kind.HOLD ? "" + initial.holdSeconds() : initial.reps().replace("/侧", ""), false);
         TextView hint = new TextView(context); hint.setText("计次可填 30 或 10-15；交替动作选择每侧时，左右分别计数。"); box.addView(hint);
@@ -51,7 +65,8 @@ final class WorkoutDoseEditor {
                         : new Prescription(n, value, rpe.getText().toString().trim(), restValue).withPerSide(side.isChecked());
                 if (initial != null) p = p.withSecondsPerRep(initial.secondsPerRep());
                 int finished = done == null ? -1 : integer(done, 0, n);
-                save.save(p, next, weight.getText().toString().trim(), finished);
+                save.save(p, next, weight.getText().toString().trim(), finished,
+                        result == null ? "" : result.getText().toString().trim());
                 dialog.dismiss();
             } catch (InputError e) {
                 e.field.requestFocus();

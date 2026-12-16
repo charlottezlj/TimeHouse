@@ -16,6 +16,7 @@ import java.util.Map;
 public final class FoodLogEntry {
 
     private final String label;
+    private final String mealSlot;
     private final int kcal;
     private final int protein;
     private final int fiber;
@@ -30,6 +31,12 @@ public final class FoodLogEntry {
      */
     public FoodLogEntry(String label, int kcal, int protein, int fiber,
             Map<FoodGroup, Integer> grams, String recipeId, long epochMillis) {
+        this(label, kcal, protein, fiber, grams, recipeId, epochMillis, "");
+    }
+
+    public FoodLogEntry(String label, int kcal, int protein, int fiber,
+            Map<FoodGroup, Integer> grams, String recipeId, long epochMillis, String mealSlot) {
+        this.mealSlot = mealSlot == null ? "" : mealSlot;
         this.label = label == null || label.length() == 0 ? "一次记录" : label;
         this.kcal = Math.max(0, kcal);
         this.protein = Math.max(0, protein);
@@ -45,6 +52,23 @@ public final class FoodLogEntry {
             }
         }
         this.grams = Collections.unmodifiableMap(copy);
+    }
+
+    /** 只记名字，不为没有估算的餐食虚构营养值。 */
+    public static FoodLogEntry note(String mealSlot, String label, long at) {
+        return new FoodLogEntry(label, 0, 0, 0, null, "", at, mealSlot);
+    }
+
+    public String mealSlot() {
+        return mealSlot;
+    }
+
+    public boolean hasNutrition() {
+        return kcal > 0 || protein > 0 || fiber > 0 || !grams.isEmpty();
+    }
+
+    public FoodLogEntry copyForMeal(String slot, long at) {
+        return new FoodLogEntry(label, kcal, protein, fiber, grams, recipeId, at, slot);
     }
 
     public String label() {
@@ -89,6 +113,6 @@ public final class FoodLogEntry {
             }
             builder.append(entry.getKey().label()).append(" ").append(entry.getValue()).append("g");
         }
-        return builder.length() == 0 ? "没有可减的量" : builder.toString();
+        return builder.length() == 0 ? "未估算营养" : builder.toString();
     }
 }

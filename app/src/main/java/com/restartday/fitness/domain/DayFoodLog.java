@@ -86,6 +86,32 @@ public final class DayFoodLog {
         return Collections.unmodifiableList(entries);
     }
 
+    public boolean hasRecords() {
+        if (!entries.isEmpty() || !recipeIds.isEmpty()
+                || kcal > 0 || protein > 0 || fiber > 0 || waterMl > 0) return true;
+        for (int grams : groups) if (grams > 0) return true;
+        return false;
+    }
+
+    public boolean hasUnestimatedMeals() {
+        for (FoodLogEntry entry : entries) if (!entry.hasNutrition()) return true;
+        return false;
+    }
+
+    /** 仅调整餐次时保留原增量，更换食物则移除该笔旧估算并按文字记录保存。 */
+    public boolean edit(int index, FoodLogEntry expected, String slot, String label) {
+        if (index < 0 || index >= entries.size() || entries.get(index) != expected
+                || label == null || label.trim().isEmpty()) return false;
+        String name = label.trim();
+        if (name.equals(expected.label())) {
+            entries.set(index, expected.copyForMeal(slot, expected.epochMillis()));
+        } else {
+            undo(index);
+            entries.add(index, FoodLogEntry.note(slot, name, expected.epochMillis()));
+        }
+        return true;
+    }
+
     /**
      * 确认记入一笔：累加到当日总量，并留一份增量以便撤销。
      * 超过 {@link #MAX_ENTRIES} 时丢掉最早的一笔历史（总量不动，只是那笔不再能撤销）。
