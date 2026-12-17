@@ -122,7 +122,7 @@ try:
     tap('查看训练安排')
     snapshot('workout-preview')
     base = draft()
-    check(bool(base['items']) and not base['active'], 'Offline course generated and persisted before starting')
+    check(base['items'] and all(i['id'].startswith('repdb_') for i in base['items']) and not base['active'], 'Offline course generated and persisted before starting')
     check('开始这一练 →' in texts(), 'Start action visible above the exercise list')
     stop(); launch()
     tap('查看训练安排')
@@ -160,6 +160,8 @@ try:
     check(any('已做 1/' in t for t in texts()) and '10 次，5 kg' in records[0]['details'][0]['actual'],
           'Receipt preserves manually entered reps and load')
     tap('查看今天的记录')
+    check('展开详情' in texts() and not any('组间 ' in t for t in texts()), 'History defaults to summary')
+    tap('展开详情')
     check(any('已做 1/' in t for t in texts()) and any('10 次，5 kg' in t for t in texts()),
           'History agrees with partial receipt and preserves actual dose')
     check(len(records) == 1 and sum(int(x.split('|')[1]) for x in records[0]['itemStats']) == 1,
@@ -310,12 +312,17 @@ try:
     snapshot('shared-history')
     tap('训练')
     tap('动作库')
-    check(any(t.startswith('已复核 · ') for t in texts()), 'Library opens in reviewed mode')
-    tap('管理')
-    tap('候选示范')
-    tap('徒手深蹲')
-    check('循环试播' in texts() and '开始训练' not in texts(), 'Candidate gallery only previews poses')
-    snapshot('candidate')
+    check('新动作库' in texts() and '756 项' in texts(), 'Default library is the merged offline catalog')
+    tap('视频示范')
+    check('127 项' in texts(), 'Only video demos in the video filter')
+    tap('哑铃俯身划船')
+    check('练这个动作' in texts() and not any('复核' in t for t in texts()), 'Video flows directly to training')
+    tap('暂停视频')
+    check('播放视频' in texts(), 'Video pauses')
+    tap('分步图')
+    tap('暂停示范')
+    check('播放示范' in texts(), 'Bundled step loop pauses')
+    snapshot('illustrated-exercise')
 
     for width in (320, 360, 412):
         for font in ('1.0', '1.3'):

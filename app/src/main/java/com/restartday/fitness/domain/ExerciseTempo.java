@@ -3,9 +3,7 @@ package com.restartday.fitness.domain;
 /**
  * 判断一个动作是「计次」还是「计时（等长保持）」，以及是不是单侧动作。
  *
- * <p>动作库（1324 条上游数据 + 内置种子）都没有这个字段，但时长核算和后续的语音播报
- * 都必须知道：平板支撑按"10-12 次"估时是没有意义的。这里用动作名和动作模式做确定性判断，
- * 不引入额外数据文件，改判定只改这一个类，并且可以被领域测试覆盖。
+ * <p>新库直接使用计量和每侧标记。旧库缺少这些字段时，继续根据动作名、模式和处方判断。
  */
 public final class ExerciseTempo {
 
@@ -51,6 +49,7 @@ public final class ExerciseTempo {
         if (exercise == null) {
             return false;
         }
+        if (hasExplicitDose(exercise)) return exercise.prescription(Intensity.MEDIUM).kind() == Prescription.Kind.HOLD;
         String name = exercise.name();
         for (String keyword : HOLD_NAME_KEYWORDS) {
             if (name.contains(keyword)) {
@@ -65,11 +64,17 @@ public final class ExerciseTempo {
         return false;
     }
 
+    // Imported timing wins over legacy name heuristics (e.g. hanging knee raises).
+    private static boolean hasExplicitDose(Exercise e) {
+        return e.id().startsWith("repdb_") || e.id().startsWith("workout_");
+    }
+
     /** 单侧动作：一组要左右各做一遍，净工作时间翻倍。 */
     public static boolean isPerSide(Exercise exercise) {
         if (exercise == null) {
             return false;
         }
+        if (hasExplicitDose(exercise)) return exercise.prescription(Intensity.MEDIUM).perSide();
         String name = exercise.name();
         for (String keyword : PER_SIDE_NAME_KEYWORDS) {
             if (name.contains(keyword)) {

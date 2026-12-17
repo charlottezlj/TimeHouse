@@ -19,6 +19,15 @@ final class WorkoutEntry {
         this.id = id; this.name = name; this.dose = dose; this.completed = completed;
         this.finished = finished; this.restAfter = restAfter; this.weight = weight; this.original = original;
     }
+    String summary() {
+        if (dose == null) return original;
+        String sets = completed == 0 ? "未做" : completed + (completed == dose.sets() ? "" : "/" + dose.sets()) + " 组";
+        String result = name + " · " + sets;
+        if (!actual.isEmpty()) return result + " · " + actual;
+        if (completed > 0 && !weight.isEmpty()) result += " · 目标 " + weight;
+        return result;
+    }
+
     String line() {
         if (dose == null) return original + "\n次数 / 重量未记录，可补填";
         return (finished ? "✓ " : completed > 0 ? "◐ " : "○ ") + name + " · " + completed + "/" + dose.sets() + " 组 · 目标每组 "

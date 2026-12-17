@@ -156,8 +156,6 @@ public final class MainActivity extends Activity {
     private static final String[] WEEKDAY_SHORT = {"一", "二", "三", "四", "五", "六", "日"};
     private static final int HEART_RED = Color.rgb(224, 64, 64);
     private static final int HEART_SOFT = Color.rgb(252, 230, 228);
-    private static final String SEARCH_PROVIDER_GROQ = "groq";
-    private static final String SEARCH_PROVIDER_GEMINI = "gemini";
 
     private final List<Exercise> seedExercises = SeedExercises.defaultExercises();
     private final List<Exercise> datasetExercises = new ArrayList<Exercise>();
@@ -285,8 +283,8 @@ public final class MainActivity extends Activity {
     private String currentTab = "today";
     private String libraryFilter = "全部";
     private String libraryQuery = "";
-    private String libraryReviewFilter = "已复核";
-    private boolean reviewedOnly;
+    private String librarySource = "新动作库";
+    private TrainingCatalog catalog = new TrainingCatalog();
     private ExerciseReviewStore exerciseReviews;
     private int libraryVisibleLimit = 24;
     private String datasetLoadError = "";
@@ -308,18 +306,12 @@ public final class MainActivity extends Activity {
     private final List<EditText> edIngredientFields = new ArrayList<EditText>();
     private final List<EditText> edStepFields = new ArrayList<EditText>();
 
-    // AI recommendation (opt-in, uses the user's own free Gemini key; falls back to local logic)
     private boolean aiEnabled;
-    private String aiApiKey = "";
-    private String aiModel = GeminiModelName.DEFAULT_MODEL;
-    private String aiSearchApiKey = "";
-    private String aiSearchProvider = SEARCH_PROVIDER_GROQ;
-    private String aiSearchEndpoint = GroqEndpoint.DEFAULT_ENDPOINT;
-    private String aiSearchModel = GroqEndpoint.DEFAULT_MODEL;
+    private AiProfile generalAi, webAi;
     private boolean aiThinking;
     private boolean currentPlanFromAi;
     private final GeminiClient geminiClient = new GeminiClient();
-    private final GroqClient groqClient = new GroqClient();
+    private final ChatClient chatClient = new ChatClient();
     private final GitHubUpdater githubUpdater = new GitHubUpdater();
     private String githubUpdateStatus = "尚未检查更新";
     private boolean githubUpdateBusy;
@@ -370,6 +362,11 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         LegacyUpdateCredentials.clear(this);
         loadBundledExerciseDataset();
+        try {
+            catalog = TrainingCatalog.load(this);
+        } catch (Exception error) {
+            datasetLoadError = "新动作库加载失败，请重新安装更新包。";
+        }
         builtinRecipes.addAll(BuiltinRecipeLoader.load(this));
         mealPresets.addAll(QuickMealLoader.load(this));
         equipment.addAll(Arrays.asList("自重", "弹力带", "哑铃", "固定器械", "高位下拉器"));
@@ -891,7 +888,7 @@ public final class MainActivity extends Activity {
         if (p.sets() > 1) label += " · 组间休息 " + p.restSeconds() + " 秒";
         if (item.restAfterSeconds() > 0) label += " · 动作后休息 " + item.restAfterSeconds() + " 秒";
         if (!item.weight().isEmpty()) label += " · 重量 " + item.weight();
-        return reviewLabel(item.exercise()) + " · " + label;
+        return label;
     }
 
     private void renderWorkoutPreview() {
@@ -923,7 +920,7 @@ public final class MainActivity extends Activity {
         intro.addView(text(currentPlan.safetyMessage(), 12, Typeface.NORMAL,
                 currentPlan.isSafetyLimited() ? CORAL : MUTED));
         if (activeItems.isEmpty()) {
-            intro.addView(text("当前复核范围、器械和伤痛条件下没有可用动作。请调整器械，或先复核适合的动作。", 14, Typeface.NORMAL, MUTED));
+            intro.addView(text("当前条件下没有可用动作，请检查可用器械或调整训练部位。", 14, Typeface.NORMAL, MUTED));
             intro.addView(button("查看设置", GREEN_SOFT, GREEN, v -> renderSettings()), fullButton());
         }
         content.addView(intro);
@@ -963,7 +960,6 @@ public final class MainActivity extends Activity {
         clear();
         trainingPage = "custom";
         content.addView(title("自己安排", "按部位、时间和今天的状态来练"));
-        content.addView(reviewScopeButton(this::renderAdHocSetup), fullButton());
         content.addView(button("‹ 回到今天", GREEN_SOFT, GREEN, v -> renderToday()));
         content.addView(button("编排并保存动作组", GREEN_SOFT, GREEN, v -> renderRoutines()), fullButton());
         content.addView(statusCard());
@@ -1124,7 +1120,7 @@ public final class MainActivity extends Activity {
         aiThinking = true;
         renderAdHocSetup();
         String prompt = buildTrainingPrompt(localPlan, safe, intentText, unknown);
-        geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
+        generateAi(prompt, new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
                 if (generation != planGeneration || inSession || isDestroyed()) return;
@@ -1229,78 +1225,57 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private boolean aiConfigured() {
-        return aiEnabled && aiApiKey != null && aiApiKey.trim().length() > 0;
-    }
+    private boolean aiConfigured() { return aiEnabled && generalAi.ready(); }
 
-    /** Key used by web-search features (全网搜菜谱、链接解析); falls back to the main key when unset. */
-    private String webSearchApiKey() {
-        if (isGroqSearchProvider()) {
-            return aiSearchApiKey == null ? "" : aiSearchApiKey.trim();
+    private AiProfile searchProfile() {
+        if (webAi.key.isEmpty() && webAi.service.canReuse(generalAi.service)) {
+            return new AiProfile(webAi.service, generalAi.key, webAi.endpoint, webAi.model, true);
         }
-        return aiSearchApiKey != null && aiSearchApiKey.trim().length() > 0 ? aiSearchApiKey : aiApiKey;
+        return webAi;
     }
 
-    private String webSearchModel() {
-        if (isGroqSearchProvider()) {
-            return aiSearchModel == null || aiSearchModel.trim().length() == 0
-                    ? GroqEndpoint.DEFAULT_MODEL : aiSearchModel.trim();
+    private boolean webSearchConfigured() { return aiEnabled && searchProfile().ready(); }
+
+    private void generateAi(String prompt, GeminiClient.Callback callback) {
+        generateAi(prompt, null, null, callback);
+    }
+
+    private void generateAi(String prompt, byte[] image, String mime, GeminiClient.Callback callback) {
+        if (!aiConfigured()) { callback.onError("请先配置日常推荐服务"); return; }
+        if (generalAi.service == AiService.GEMINI) {
+            geminiClient.generate(generalAi.key, generalAi.model, prompt, image, mime, callback);
+        } else {
+            chatClient.generate(generalAi.service, generalAi.key, generalAi.endpoint, generalAi.model, prompt,
+                    image, mime, false, false, callback);
         }
-        return aiSearchModel != null && aiSearchModel.trim().length() > 0
-                ? GeminiModelName.normalize(aiSearchModel) : GeminiModelName.normalize(aiModel);
     }
 
-    private boolean isGroqSearchProvider() {
-        return SEARCH_PROVIDER_GROQ.equals(aiSearchProvider);
+    private void generateWithWebProvider(String prompt, GeminiClient.Callback callback) {
+        generateWeb(prompt, false, callback);
     }
 
-    private boolean webSearchConfigured() {
-        return aiEnabled && webSearchApiKey().length() > 0;
+    private void generateUrlWithWebProvider(String prompt, GeminiClient.Callback callback) {
+        generateWeb(prompt, true, callback);
     }
 
-    private void generateWithWebProvider(String prompt, final GeminiClient.Callback callback) {
-        if (!isGroqSearchProvider()) {
-            geminiClient.generateWithGoogleSearch(webSearchApiKey(), webSearchModel(), prompt, callback);
-            return;
+    private void generateWeb(String prompt, boolean visit, GeminiClient.Callback callback) {
+        AiProfile web = searchProfile();
+        if (!aiEnabled || !web.ready()) { callback.onError("请先配置联网服务"); return; }
+        if (web.service == AiService.GEMINI) {
+            if (visit) geminiClient.generateWithUrlContext(web.key, web.model, prompt, callback);
+            else geminiClient.generateWithGoogleSearch(web.key, web.model, prompt, callback);
+        } else {
+            chatClient.generate(web.service, web.key, web.endpoint, web.model, prompt, null, null, true, visit, callback);
         }
-        groqClient.generate(webSearchApiKey(), aiSearchEndpoint, webSearchModel(), prompt, false,
-                new GroqClient.Callback() {
-                    @Override
-                    public void onResult(String text) {
-                        callback.onResult(text);
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        callback.onError(message);
-                    }
-                });
-    }
-
-    private void generateUrlWithWebProvider(String prompt, final GeminiClient.Callback callback) {
-        if (!isGroqSearchProvider()) {
-            geminiClient.generateWithUrlContext(webSearchApiKey(), webSearchModel(), prompt, callback);
-            return;
-        }
-        groqClient.generate(webSearchApiKey(), aiSearchEndpoint, webSearchModel(), prompt, true,
-                new GroqClient.Callback() {
-                    @Override
-                    public void onResult(String text) {
-                        callback.onResult(text);
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        callback.onError(message);
-                    }
-                });
     }
 
     private void persistWebSearchModelFallback(String requestedModel, String fallbackModel) {
-        aiSearchModel = fallbackModel;
-        saveState();
-        Toast.makeText(this, "搜索模型 " + requestedModel + " 不可用，已切换为 " + fallbackModel,
-                Toast.LENGTH_LONG).show();
+        if (webAi.service != AiService.GEMINI || !requestedModel.equals(webAi.model)) return;
+        webAi = new AiProfile(webAi.service, webAi.key, "", fallbackModel, true);
+        SharedPreferences.Editor editor = aiPrefs().edit();
+        webAi.save(editor, true);
+        editor.apply();
+        Toast.makeText(this, "搜索模型已切换为 " + fallbackModel, Toast.LENGTH_LONG).show();
     }
 
     private RecommendationInput.Builder inputBuilder(String text, boolean unknown) {
@@ -1455,8 +1430,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("知道了", null).show();
             return false;
         }
-        Set<String> allowed = new HashSet<>();
-        for (Exercise e : engine().safeCandidates(inputBuilder("", true).includeUserUnverified(true).build())) allowed.add(e.id());
+        Set<String> allowed = allowedForSession(items);
         List<String> available = new ArrayList<>(equipment);
         for (WorkoutItem item : items) {
             if (!allowed.contains(item.exercise().id()) || !item.exercise().hasAvailableEquipment(available)) {
@@ -1541,10 +1515,10 @@ public final class MainActivity extends Activity {
         content.addView(space(10));
         content.addView(text(exercise.name(), compact ? 20 : 23, Typeface.BOLD, INK));
         content.addView(space(8));
-        boolean reviewed = isReviewed(exercise);
-        View demo = reviewed ? mediaStrip(exercise, false)
+        boolean available = canTrain(exercise);
+        View demo = available ? (hasClip(exercise) ? clipView(exercise, false) : mediaStrip(exercise, false))
                 : text("示范待复核，请从更多中跳过或结束训练。", 16, Typeface.BOLD, AMBER);
-        if (reviewed) demo.setOnClickListener(v -> { pauseWorkout(); renderSession(); showExerciseDetail(exercise); });
+        if (available) demo.setOnClickListener(v -> { pauseWorkout(); renderSession(); showExerciseDetail(exercise); });
         content.addView(demo, new LinearLayout.LayoutParams(-1, dp(compact ? 166 : 224)));
         content.addView(space(10));
 
@@ -1597,7 +1571,7 @@ public final class MainActivity extends Activity {
                 "本次最后一组，完成后自动保存。";
         content.addView(text(hint, 14, Typeface.NORMAL, MUTED));
         if (!item.weight().isEmpty()) content.addView(text("目标重量 · " + item.weight(), 15, Typeface.BOLD, INK));
-        if (sessionPhase == SessionPhase.WORK && !hold && reviewed) {
+        if (sessionPhase == SessionPhase.WORK && !hold && available) {
             content.addView(button("填写实际次数与重量", SURFACE, GREEN, v -> logActualSet()), fullButton());
         }
         if (!exercise.instructions().isEmpty()) {
@@ -1664,7 +1638,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("训练已暂停").setItems(actions, (dialog, which) -> {
             switch (which) {
                 case 0:
-                    if (isReviewed(e)) showExerciseDetail(e);
+                    if (canTrain(e)) showExerciseDetail(e);
                     else Toast.makeText(this, "示范待复核", Toast.LENGTH_SHORT).show();
                     break;
                 case 1: editActiveItem(sessionIndex); break;
@@ -2156,20 +2130,17 @@ public final class MainActivity extends Activity {
                     WorkoutRoutine routine = RoutineCodec.decode(data, this::exerciseById);
                     row.addView(text((routine.circuit() ? "循环 " + routine.rounds() + " 轮" : "依次完成每个动作的所有组")
                             + " · 约 " + timeModel().sessionMinutes(routine.expand()) + " 分钟", 14, Typeface.NORMAL, GREEN));
-                    row.addView(text(routine.note(), 13, Typeface.NORMAL, MUTED));
-                    row.addView(space(8));
+                    if (!routine.note().trim().isEmpty()) row.addView(text(routine.note(), 13, Typeface.NORMAL, MUTED));
                     boolean pinned = routine.id().equals(lifePrefs().getString("homeRoutine", ""));
                     row.addView(button(pinned ? "取消固定到今天" : "固定到今天", GREEN_SOFT, GREEN, v -> {
                         lifePrefs().edit().putString("homeRoutine", pinned ? "" : routine.id()).apply();
                         renderRoutines();
                     }), fullButton());
                     row.addView(button("练这组 →", GREEN, Color.WHITE, v -> launchRoutine(routine)), fullButton());
-                    row.addView(space(8));
                     row.addView(button("编辑动作组", GREEN_SOFT, GREEN, v -> editRoutine(routine)), fullButton());
                 } catch (Exception error) {
                     row.addView(text(error.getMessage(), 13, Typeface.NORMAL, CORAL));
                 }
-                row.addView(space(8));
                 row.addView(button("删除动作组", BG, MUTED, v -> new AlertDialog.Builder(this)
                         .setTitle("删除「" + data.optString("name") + "」？")
                         .setMessage("只删除保存的组合，已完成的训练记录保留。")
@@ -2249,7 +2220,6 @@ public final class MainActivity extends Activity {
             WorkoutItem item = routineItems.get(i);
             LinearLayout row = card();
             row.addView(section((i + 1) + "  " + item.exercise().name()));
-            row.addView(text(reviewLabel(item.exercise()), 12, Typeface.BOLD, isReviewed(item.exercise()) ? GREEN : AMBER));
             row.addView(text(workoutItemLabel(item), 13, Typeface.NORMAL, MUTED));
             row.addView(text(item.reason(), 13, Typeface.NORMAL, GREEN));
             row.addView(space(8));
@@ -2311,19 +2281,22 @@ public final class MainActivity extends Activity {
     private void chooseRoutineExercise() {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(16), 0, dp(16), 0);
         EditText search = routineField(box, "搜索名称或器械", "", false);
-        box.addView(text(reviewedOnly ? "仅显示已复核动作" : "全部动作 · 标签显示复核状态", 13, Typeface.BOLD, GREEN));
+        box.addView(text("新动作库 · 已标心优先", 13, Typeface.BOLD, GREEN));
         android.widget.ListView list = new android.widget.ListView(this);
         box.addView(list, new LinearLayout.LayoutParams(-1, dp(340)));
         List<Exercise> matches = new ArrayList<>();
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
         list.setAdapter(adapter);
+        List<Exercise> choices = trainingExercises();
+        adapter.setNotifyOnChange(false);
         Runnable update = () -> {
             matches.clear(); adapter.clear();
+            adapter.setNotifyOnChange(false);
             String query = search.getText().toString().toLowerCase(Locale.ROOT).trim();
-            for (Exercise e : trainingExercises()) {
+            for (Exercise e : choices) {
                 if ((e.name() + " " + equipmentLabel(e)).toLowerCase(Locale.ROOT).contains(query)) {
-                    matches.add(e); adapter.add(e.name() + " · " + reviewLabel(e) + " · " + equipmentLabel(e));
-                    if (matches.size() >= 100) break;
+                    matches.add(e);
+                    adapter.add((hasClip(e) ? "▶ " : "") + e.name() + " · " + equipmentLabel(e));
                 }
             }
             adapter.notifyDataSetChanged();
@@ -2333,7 +2306,7 @@ public final class MainActivity extends Activity {
             public void onTextChanged(CharSequence s, int start, int before, int count) { update.run(); }
             public void afterTextChanged(android.text.Editable s) {}
         });
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("选择动作（最多显示 100 项）").setView(box).setNegativeButton("取消", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("选择动作").setView(box).setNegativeButton("取消", null).create();
         list.setOnItemClickListener((parent, view, position, id) -> { Exercise e = matches.get(position); dialog.dismiss(); editRoutineItem(e, -1); });
         update.run(); dialog.show();
     }
@@ -2395,12 +2368,38 @@ public final class MainActivity extends Activity {
                 });
     }
 
+    private void previewSingleExercise(Exercise exercise) {
+        if (inSession) { renderSession(); return; }
+        if (!exercise.hasAvailableEquipment(new ArrayList<>(equipment))) {
+            new AlertDialog.Builder(this).setTitle("请确认可用器械")
+                    .setMessage(exercise.name() + "需要 " + equipmentLabel(exercise))
+                    .setNegativeButton("返回", null)
+                    .setPositiveButton("选择器械", (d, w) -> chooseEquipment(() -> {
+                        renderLibrary(libraryFilter);
+                        if (exercise.hasAvailableEquipment(new ArrayList<>(equipment))) previewSingleExercise(exercise);
+                    })).show();
+            return;
+        }
+        Intensity intensity = allowedDailyIntensity(defaultIntensity);
+        WorkoutItem item = new WorkoutItem(exercise, ExerciseTempo.effective(exercise,
+                exercise.prescription(intensity)), favoriteIds.contains(exercise.id()), "", 0);
+        List<WorkoutItem> items = Collections.singletonList(item);
+        if (!allowedForSession(items).contains(exercise.id())) {
+            new AlertDialog.Builder(this).setTitle("请换一个动作")
+                    .setMessage("这个动作与当前伤痛或训练设置冲突。").setPositiveButton("知道了", null).show();
+            return;
+        }
+        planGeneration++; pendingProgramKey = ""; lastInput = null; planBudgetMinutes = 0;
+        currentTab = "training";
+        applyPlan(new WorkoutPlan(exercise.name(), intensity, timeModel().sessionMinutes(items), items,
+                "单项练习", Collections.emptyList(), "开始前可以调整组数和每组目标。", false), false);
+    }
+
     private void launchRoutine(WorkoutRoutine routine) {
         if (inSession) { renderSession(); return; }
         if (!checkReviewedSelection(routine.items())) return;
         List<String> conflicts = new ArrayList<>();
-        Set<String> allowedIds = new HashSet<>();
-        for (Exercise e : engine().safeCandidates(inputBuilder("", true).includeUserUnverified(true).build())) allowedIds.add(e.id());
+        Set<String> allowedIds = allowedForSession(routine.items());
         for (WorkoutItem item : routine.items()) {
             Exercise e = item.exercise();
             if (!e.hasAvailableEquipment(new ArrayList<>(equipment))) conflicts.add(e.name() + "：设置中未启用 " + equipmentLabel(e));
@@ -2428,47 +2427,51 @@ public final class MainActivity extends Activity {
     }
 
     private void openLibrary() {
-        libraryReviewFilter = "已复核";
+        librarySource = "新动作库";
         libraryQuery = "";
         libraryVisibleLimit = 24;
         renderLibrary("全部");
     }
 
     private void libraryActions() {
-        List<String> choices = new ArrayList<>(Arrays.asList("管理全部动作", "筛选复核状态", "候选示范", "新增动作",
-                "我的动作组", "待确认 " + pendingShares.size()));
+        List<String> choices = new ArrayList<>(Arrays.asList("新增动作", "我的动作", "我的动作组",
+                "待确认 " + pendingShares.size(), "旧库归档", "素材来源"));
         if (canDeleteCategory(libraryFilter)) choices.add("删除当前分类");
         new AlertDialog.Builder(this).setTitle("动作库管理")
                 .setItems(choices.toArray(new String[0]), (dialog, index) -> {
                     switch (index) {
-                        case 0: libraryReviewFilter = "全部状态"; libraryQuery = ""; renderLibrary("全部"); break;
-                        case 1: chooseReviewFilter(); break;
-                        case 2: MotionCandidates.show(this); break;
-                        case 3: showCustomForm(null); break;
-                        case 4: renderRoutines(); break;
-                        case 5: renderLibrary("待确认"); break;
+                        case 0: showCustomForm(null); break;
+                        case 1: renderLibrary("我的动作"); break;
+                        case 2: renderRoutines(); break;
+                        case 3: renderLibrary("待确认"); break;
+                        case 4: librarySource = "旧库归档"; libraryQuery = ""; libraryVisibleLimit = 24; renderLibrary("全部"); break;
+                        case 5: showLibraryCredits(); break;
                         case 6: confirmDeleteCategory(libraryFilter); break;
                     }
                 }).show();
     }
 
-    private void chooseReviewFilter() {
-        String[] filters = {"已复核", "全部状态", "未复核", "待补图", "待修图", "待核逻辑"};
-        new AlertDialog.Builder(this).setTitle("复核状态").setItems(filters, (d, which) -> {
-            libraryReviewFilter = filters[which];
-            libraryVisibleLimit = 24;
-            renderLibrary("待确认".equals(libraryFilter) ? "全部" : libraryFilter);
-        }).show();
+    private void showLibraryCredits() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), dp(16));
+        box.addView(externalLinkText("Exercise data by RepDB (repdb.co)", "https://repdb.co", 15));
+        box.addView(space(12));
+        box.addView(externalLinkText("Workout Free Videos · CC0", "https://github.com/namnq/workout-free-videos", 15));
+        box.addView(space(12));
+        box.addView(text("双图示范在起点和终点之间切换。视频和图解来自不同作者，动作细节可能有差异。", 14, Typeface.NORMAL, MUTED));
+        new AlertDialog.Builder(this).setTitle("素材来源").setView(box).setPositiveButton("关闭", null).show();
     }
 
     private void renderLibrary(String filter) {
         currentTab = "library";
         if (deletedCategories.contains(filter)) filter = "全部";
         if (!filter.equals(libraryFilter)) libraryVisibleLimit = 24;
-        if ("我的动作".equals(filter) && !"我的动作".equals(libraryFilter)) libraryReviewFilter = "全部状态";
+        if ("我的动作".equals(filter) || "已标心".equals(filter)) librarySource = "新动作库";
         libraryFilter = filter;
         clear();
-        content.addView(title("动作库", "按动作、肌群或器械查找"));
+        content.addView(title("动作库", "旧库归档".equals(librarySource) ? "旧动作仅供查阅和沿用已保存的训练"
+                : "RepDB 图解 · Workout Free Videos 视频"));
         content.addView(pair(button("分类 · " + libraryFilter, GREEN_SOFT, GREEN, v -> {
             String[] labels = libraryCategories().toArray(new String[0]);
             new AlertDialog.Builder(this).setTitle("选择分类").setItems(labels,
@@ -2500,17 +2503,28 @@ public final class MainActivity extends Activity {
             if (!datasetLoadError.isEmpty()) content.addView(noteBox(datasetLoadError, CORAL));
             List<Exercise> matches = new ArrayList<>();
             for (Exercise e : allExercises()) {
-                if (matchesLibraryFilter(e) && matchesLibraryQuery(e) && matchesReviewFilter(e)) matches.add(e);
+                if (matchesLibraryFilter(e) && matchesLibraryQuery(e) && matchesSource(e)) matches.add(e);
             }
             List<String> available = new ArrayList<>(equipment);
-            matches.sort(java.util.Comparator.comparingInt(e -> (favoriteIds.contains(e.id()) ? 0 : 2)
-                    + (e.hasAvailableEquipment(available) ? 0 : 1)));
-            content.addView(button(libraryReviewFilter + " · " + matches.size() + " 项  ▾", Color.TRANSPARENT, GREEN,
-                    v -> chooseReviewFilter()), fullButton());
-            if (!"已复核".equals(libraryReviewFilter)) {
-                content.addView(noteBox("未复核动作仅供查阅。精简版未收录待修旧图，个人复核依赖这些图片时需重新添加示范并复核。", AMBER));
+            matches.sort(java.util.Comparator.comparingInt(e -> (favoriteIds.contains(e.id()) ? 0 : 8)
+                    + (e.name().equals(libraryQuery) ? 0 : 4) + (e.hasAvailableEquipment(available) ? 0 : 2)
+                    + (hasClip(e) ? 0 : 1)));
+            LinearLayout sources = new LinearLayout(this);
+            sources.setGravity(Gravity.CENTER_VERTICAL);
+            String[] sourceLabels = "旧库归档".equals(librarySource)
+                    ? new String[]{"新动作库", "旧库归档"} : new String[]{"新动作库", "视频示范"};
+            for (String label : sourceLabels) {
+                sources.addView(chip(label, label.equals(librarySource), v -> {
+                    librarySource = label;
+                    libraryVisibleLimit = 24;
+                    libraryQuery = search.getText().toString().trim();
+                    renderLibrary(libraryFilter);
+                }));
             }
-            if (matches.isEmpty()) content.addView(text("当前筛选下没有动作，可更换分类或复核状态。", 15, Typeface.NORMAL, MUTED));
+            sources.addView(text(matches.size() + " 项", 13, Typeface.NORMAL, MUTED));
+            content.addView(space(8));
+            content.addView(sources);
+            if (matches.isEmpty()) content.addView(text("没有匹配的动作，试试其他分类或关键词。", 15, Typeface.NORMAL, MUTED));
             for (int i = 0; i < Math.min(libraryVisibleLimit, matches.size()); i++) {
                 Exercise e = matches.get(i);
                 LinearLayout row = card();
@@ -2524,7 +2538,8 @@ public final class MainActivity extends Activity {
                 labels.addView(text((favoriteIds.contains(e.id()) ? "♥ " : "") + e.name(), 16, Typeface.BOLD, INK));
                 labels.addView(space(6));
                 labels.addView(text(equipmentLabel(e) + " · " + join(e.targetRegions()), 13, Typeface.NORMAL, MUTED));
-                if (!isReviewed(e)) labels.addView(text("未复核", 13, Typeface.BOLD, AMBER));
+                if (hasClip(e)) labels.addView(text("▶ 视频", 12, Typeface.BOLD, GREEN));
+                else if (!isCurrent(e) && !isCustomExercise(e)) labels.addView(text("旧库", 12, Typeface.NORMAL, MUTED));
                 row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
                 row.setOnClickListener(v -> showExerciseDetail(e));
                 row.setOnLongClickListener(v -> { showExerciseActions(e); return true; });
@@ -2718,14 +2733,17 @@ public final class MainActivity extends Activity {
     }
 
     private void showExerciseActions(final Exercise exercise) {
-        final String[] items = new String[]{"查看详情", "编辑", "删除动作"};
+        final String[] items = isCurrent(exercise) ? new String[]{"查看详情", "隐藏动作"}
+                : new String[]{"查看详情", "编辑", "删除动作", "个人复核"};
         new AlertDialog.Builder(this)
                 .setTitle(exercise.name())
                 .setItems(items, (dialog, which) -> {
                     if (which == 0) {
                         showExerciseDetail(exercise);
-                    } else if (which == 1) {
+                    } else if (which == 1 && !isCurrent(exercise)) {
                         editExercise(exercise);
+                    } else if (which == 3) {
+                        showExerciseReview(exercise);
                     } else {
                         confirmDeleteExercise(exercise, null);
                     }
@@ -2857,6 +2875,7 @@ public final class MainActivity extends Activity {
     }
 
     private void editExercise(Exercise exercise) {
+        if (isCurrent(exercise)) return;
         if (isCustomExercise(exercise)) {
             showCustomForm(exercise);
         } else {
@@ -3520,8 +3539,7 @@ public final class MainActivity extends Activity {
 
     private boolean healthPermissionGranted() {
         if (Build.VERSION.SDK_INT < 34) return false;
-        for (String p : HEALTH_PERMISSIONS) if (!p.equals(HEALTH_READ_EXERCISE)
-                && checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
+        for (String p : HEALTH_PERMISSIONS) if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
         return false;
     }
 
@@ -3531,6 +3549,25 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    private final Set<String> expandedRecords = new HashSet<>();
+
+    private void openHealthSettings() {
+        try {
+            startActivity(new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"));
+        } catch (Exception e) {
+            Toast.makeText(this, "请在系统设置中打开健康连接，查看应用权限和数据来源", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String healthGrantSummary() {
+        List<String> granted = new ArrayList<>();
+        String[] labels = {"心率", "运动记录", "活动热量", "总热量", "步数", "距离"};
+        for (int i = 0; i < labels.length; i++) {
+            if (checkSelfPermission(HEALTH_PERMISSIONS[i]) == PackageManager.PERMISSION_GRANTED) granted.add(labels[i]);
+        }
+        return granted.isEmpty() ? "尚未授权读取运动数据" : "已授权 · " + String.join("、", granted);
+    }
+
     private void syncHeartRateForRecord(String key, boolean silent) {
         if (!healthSupported()) {
             if (!silent) Toast.makeText(this, "手表数据同步需要 Android 14 及以上的健康连接", Toast.LENGTH_LONG).show();
@@ -3538,7 +3575,7 @@ public final class MainActivity extends Activity {
         }
         int index = recordIndexByKey(key);
         if (index < 0 || trainingRecords.get(index).epochMillis <= 0) return;
-        if (!silent && !allHealthPermissionsGranted()) {
+        if (!silent && !healthPermissionGranted()) {
             pendingHeartRateRecordKey = key; requestPermissions(HEALTH_PERMISSIONS, REQ_HEALTH_PERMISSION); return;
         }
         if (healthPermissionGranted()) readHeartRate(key, silent);
@@ -3566,6 +3603,7 @@ public final class MainActivity extends Activity {
         final long localStart = record.windowStartMillis(durationSeconds(record.duration));
         final long localEnd = record.epochMillis;
         if (localEnd <= localStart) {
+            if (!silent) Toast.makeText(this, "缺少训练起止时间，无法匹配手表记录", Toast.LENGTH_LONG).show();
             return;
         }
         if (checkSelfPermission(HEALTH_READ_EXERCISE) != PackageManager.PERMISSION_GRANTED) {
@@ -3615,51 +3653,80 @@ public final class MainActivity extends Activity {
             final String key, final long startMs, final long endMs,
             final String watchSession, final String origin, final boolean silent) {
         new WatchMetricsReader(this, manager, startMs, endMs, origin, metrics -> {
-            int index = recordIndexByKey(key); if (index < 0) return;
-            SessionRecord record = trainingRecords.get(index);
-            try {
-                for (String metric : new String[]{"activeKcal", "totalKcal", "steps", "distanceM"}) {
-                    if (metrics.has(metric)) record.metrics.put(metric, metrics.get(metric));
-                }
-                record.metrics.put("lastSync", System.currentTimeMillis());
-                record.metrics.put("windowLabel", watchSession.isEmpty() ? "本次训练时间段" : watchSession);
-            } catch (Exception ignored) { }
-            saveState();
-            if ("records".equals(currentTab) && !inSession) renderRecords();
-            if (!silent) {
-                String message = metrics.has("activeKcal") || metrics.has("totalKcal") ? "已同步手表运动数据" :
-                        "本次未读到热量；请确认已授权热量，并在手表配套 App 完成同步后重试";
-                if (metrics.has("activeKcalError") || metrics.has("totalKcalError")) message = "热量读取失败，已保留原数据；可稍后重试";
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            if (checkSelfPermission(HEALTH_READ_HEART_RATE) != PackageManager.PERMISSION_GRANTED) {
+                finishWatchSync(key, startMs, endMs, watchSession, silent, metrics, "");
+                return;
             }
+            readHeartRatePage(manager, startMs, endMs, -1, new ArrayList<>(), rows -> {
+                String hr = rows == null ? "读取失败" : applyHeartRate(key, rows, startMs, endMs, watchSession, origin);
+                finishWatchSync(key, startMs, endMs, watchSession, silent, metrics, hr);
+            });
         }).read();
-        if (checkSelfPermission(HEALTH_READ_HEART_RATE) != PackageManager.PERMISSION_GRANTED) return;
-        readHeartRatePage(manager, key, startMs, endMs, watchSession, origin, -1,
-                new ArrayList<android.health.connect.datatypes.HeartRateRecord>(), silent);
     }
 
-    private void readHeartRatePage(android.health.connect.HealthConnectManager manager, String key, long startMs, long endMs,
-            String label, String origin, long pageToken, List<android.health.connect.datatypes.HeartRateRecord> records, boolean silent) {
+    private static final String[] WATCH_FIELDS = {"activeKcal", "totalKcal", "steps", "distanceM"};
+
+    private void finishWatchSync(String key, long start, long end, String session, boolean silent,
+            JSONObject metrics, String hr) {
+        int index = recordIndexByKey(key);
+        if (index < 0 || isDestroyed()) return;
+        SessionRecord record = trainingRecords.get(index);
+        List<String> received = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        if ("读取失败".equals(hr)) errors.add("心率");
+        else if (!hr.isEmpty()) received.add(hr);
+        String[] titles = {"活动热量", "总热量", "步数", "距离"};
+        try {
+            for (int i = 0; i < WATCH_FIELDS.length; i++) {
+                String field = WATCH_FIELDS[i];
+                if (metrics.has(field)) {
+                    record.metrics.put(field, metrics.get(field));
+                    received.add(titles[i]);
+                } else if (metrics.has(field + "Error")) errors.add(titles[i]);
+            }
+            if (!received.isEmpty() || !session.isEmpty()) {
+                record.metrics.put("lastSync", System.currentTimeMillis());
+                record.metrics.put("windowLabel", session.isEmpty() ? "本次训练时间段" : session);
+            }
+        } catch (org.json.JSONException ignored) { }
+        saveState();
+        if ("records".equals(currentTab) && !inSession) renderRecords();
+        if (silent || isFinishing()) return;
+        if (!received.isEmpty() && errors.isEmpty()) {
+            Toast.makeText(this, "已读取 · " + String.join("、", received), Toast.LENGTH_LONG).show();
+            return;
+        }
+        SimpleDateFormat time = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+        String range = time.format(new Date(start)) + " 至 " + time.format(new Date(end));
+        String message = session.isEmpty() ? "按时光屋记录查询 " + range : session;
+        if (!received.isEmpty()) message += "\n已读取 · " + String.join("、", received);
+        if (!errors.isEmpty()) message += "\n读取失败 · " + String.join("、", errors);
+        else message += "\n这段时间没有读到已授权的指标，原有数据已保留。";
+        message += "\n" + healthGrantSummary() + "\n可在健康连接中核对该时段的数据来源和读取权限。";
+        new AlertDialog.Builder(this).setTitle(session.isEmpty() ? "手表同步结果" : "已找到运动记录")
+                .setMessage(message).setPositiveButton("打开健康连接", (d,w) -> openHealthSettings())
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void readHeartRatePage(android.health.connect.HealthConnectManager manager, long startMs, long endMs,
+            long pageToken, List<android.health.connect.datatypes.HeartRateRecord> records,
+            java.util.function.Consumer<List<android.health.connect.datatypes.HeartRateRecord>> done) {
         try {
             android.health.connect.ReadRecordsRequestUsingFilters.Builder<android.health.connect.datatypes.HeartRateRecord> builder =
                     new android.health.connect.ReadRecordsRequestUsingFilters.Builder<>(android.health.connect.datatypes.HeartRateRecord.class)
                             .setTimeRangeFilter(rangeFilter(startMs - HR_QUERY_SLACK_MS, endMs + HR_QUERY_SLACK_MS)).setPageSize(1000);
-            if (!origin.isEmpty()) builder.addDataOrigins(new android.health.connect.datatypes.DataOrigin.Builder().setPackageName(origin).build());
             if (pageToken >= 0) builder.setPageToken(pageToken);
             manager.readRecords(builder.build(), getMainExecutor(),
                     new OutcomeReceiver<android.health.connect.ReadRecordsResponse<android.health.connect.datatypes.HeartRateRecord>, android.health.connect.HealthConnectException>() {
                         public void onResult(android.health.connect.ReadRecordsResponse<android.health.connect.datatypes.HeartRateRecord> response) {
                             records.addAll(response.getRecords());
-                            if (response.getNextPageToken() != -1) {
-                                readHeartRatePage(manager, key, startMs, endMs, label, origin, response.getNextPageToken(), records, silent); return;
-                            }
-                            applyHeartRate(key, records, startMs, endMs, label, silent);
+                            long next = response.getNextPageToken();
+                            if (next != -1) readHeartRatePage(manager, startMs, endMs, next, records, done);
+                            else done.accept(records);
                         }
-                        public void onError(android.health.connect.HealthConnectException error) {
-                            if (!silent) Toast.makeText(MainActivity.this, "心率读取失败，可稍后重试", Toast.LENGTH_LONG).show();
-                        }
+                        public void onError(android.health.connect.HealthConnectException error) { done.accept(null); }
                     });
-        } catch (Exception e) { if (!silent) Toast.makeText(this, "心率读取失败，可稍后重试", Toast.LENGTH_LONG).show(); }
+        } catch (Exception e) { done.accept(null); }
     }
 
     private android.health.connect.TimeInstantRangeFilter rangeFilter(long startMs, long endMs) {
@@ -3703,63 +3770,43 @@ public final class MainActivity extends Activity {
      * 每几分钟一次的后台抽样——那是静息心率。以前不做判定、读到就写死，而且写完之后
      * 重新同步的按钮就消失了，于是那个错误值永远留在记录里。
      */
-    private void applyHeartRate(String key,
-            List<android.health.connect.datatypes.HeartRateRecord> records,
-            long startMs, long endMs, String watchSession, boolean silent) {
-        List<HeartRateStats.Sample> samples = new ArrayList<HeartRateStats.Sample>();
-        Set<String> origins = new LinkedHashSet<String>();
-        for (android.health.connect.datatypes.HeartRateRecord record : records) {
-            String origin = dataOriginLabel(record);
-            for (android.health.connect.datatypes.HeartRateRecord.HeartRateSample sample : record.getSamples()) {
-                long at = sample.getTime().toEpochMilli();
-                if (at >= startMs && at <= endMs) {
-                    samples.add(new HeartRateStats.Sample(at, (int) sample.getBeatsPerMinute()));
-                    if (origin.length() > 0) {
-                        origins.add(origin);
-                    }
-                }
-            }
-        }
-        HeartRateStats stats = HeartRateStats.of(samples, startMs, endMs);
+    private String applyHeartRate(String key, List<android.health.connect.datatypes.HeartRateRecord> rows,
+            long start, long end, String session, String preferred) {
         int index = recordIndexByKey(key);
-        if (index < 0) {
-            return;
+        if (index < 0) return "";
+        // Never average two providers together or double count re-exported samples.
+        Map<String, Map<Long, HeartRateStats.Sample>> bySource = new java.util.TreeMap<>();
+        Map<String, String> labels = new HashMap<>();
+        for (android.health.connect.datatypes.HeartRateRecord row : rows) {
+            String pkg = row.getMetadata().getDataOrigin().getPackageName();
+            if (!labels.containsKey(pkg)) {
+                String label = dataOriginLabel(row);
+                labels.put(pkg, label.isEmpty() ? pkg : label);
+            }
+            for (android.health.connect.datatypes.HeartRateRecord.HeartRateSample sample : row.getSamples()) {
+                long at = sample.getTime().toEpochMilli();
+                if (at >= start && at < end) bySource.computeIfAbsent(pkg, k -> new HashMap<>())
+                        .put(at, new HeartRateStats.Sample(at, (int) sample.getBeatsPerMinute()));
+            }
         }
+        HeartRateStats best = null;
+        String source = "";
+        for (String pkg : bySource.keySet()) {
+            HeartRateStats candidate = HeartRateStats.of(new ArrayList<>(bySource.get(pkg).values()), start, end);
+            if (candidate.isEmpty()) continue;
+            if (best == null || candidate.isReliable() && !best.isReliable()
+                    || candidate.isReliable() == best.isReliable() && (pkg.equals(preferred)
+                    || !source.equals(preferred) && candidate.coverage() > best.coverage())) {
+                source = pkg;
+                best = candidate;
+            }
+        }
+        if (best == null) return "";
         SessionRecord record = trainingRecords.get(index);
-
-        if (stats.isEmpty()) {
-            if (!silent) {
-                Toast.makeText(this,
-                        "这段时间还没有心率数据。手表配套 App 通常晚几分钟才同步到健康连接，稍后会自动重试。",
-                        Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
-        // 已经拿到过可靠数据就不让不可靠的读数把它覆盖掉。
-        if (record.hrReliable && !stats.isReliable()) {
-            if (!silent) {
-                Toast.makeText(this, "这次读到的采样比已存的更稀疏，保留原来的心率。", Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
-
-        String source = origins.isEmpty() ? "" : join(new ArrayList<String>(origins));
-        if (watchSession.length() > 0) {
-            source = source.length() > 0 ? watchSession + " · " + source : watchSession;
-        }
-        trainingRecords.set(index, record.withHeartRate(stats, seriesJson(samples, startMs), source));
-        saveState();
-        if ("records".equals(currentTab) && !inSession) {
-            renderRecords();
-        }
-        if (!silent) {
-            Toast.makeText(this, stats.isReliable()
-                            ? "已同步：平均 " + stats.average() + " · 最高 " + stats.max()
-                                    + "（" + stats.coverageLabel() + "）"
-                            : "只读到 " + stats.coverageLabel() + "，可能是后台抽样而不是这次运动的心率，"
-                                    + "手表同步完成后会自动重试。",
-                    Toast.LENGTH_LONG).show();
-        }
+        if (record.hrReliable && !best.isReliable()) return "心率稀疏，保留原值";
+        String label = (session.isEmpty() ? "" : session + " · ") + labels.get(source);
+        trainingRecords.set(index, record.withHeartRate(best, seriesJson(new ArrayList<>(bySource.get(source).values()), start), label));
+        return best.isReliable() ? "心率" : "心率（采样稀疏）";
     }
 
     /** 训练结束后手表还没同步的记录，回到 App 时自动重试一次。 */
@@ -3773,9 +3820,11 @@ public final class MainActivity extends Activity {
             if (retried >= MAX_HR_RETRIES_PER_RESUME) {
                 break;
             }
-            if (record.epochMillis <= 0 || (record.hrReliable && (record.metrics.has("activeKcal") || record.metrics.has("totalKcal")))) {
-                continue;
+            boolean pending = !record.hrReliable && checkSelfPermission(HEALTH_READ_HEART_RATE) == PackageManager.PERMISSION_GRANTED;
+            for (int i = 0; i < WATCH_FIELDS.length; i++) {
+                pending |= !record.metrics.has(WATCH_FIELDS[i]) && checkSelfPermission(HEALTH_PERMISSIONS[i + 2]) == PackageManager.PERMISSION_GRANTED;
             }
+            if (record.epochMillis <= 0 || !pending || now - record.metrics.optLong("lastSync") < 60000) continue;
             // 超过一天还没同步上就不再重试了，手表大概率根本没记这一段。
             if (now - record.epochMillis > HR_RETRY_WINDOW_MS) {
                 continue;
@@ -3835,7 +3884,9 @@ public final class MainActivity extends Activity {
                     }
                 }
             } else {
-                Toast.makeText(this, "尚未授权运动数据，可在记录卡上重新授权", Toast.LENGTH_LONG).show();
+                new AlertDialog.Builder(this).setTitle("未获得健康连接读取权限")
+                        .setMessage("请在健康连接的应用权限中为时光屋选择要读取的指标。")
+                        .setPositiveButton("打开健康连接", (d,w) -> openHealthSettings()).setNegativeButton("取消", null).show();
             }
         }
     }
@@ -3912,7 +3963,8 @@ public final class MainActivity extends Activity {
             return true;
         }
         String query = libraryQuery.toLowerCase(Locale.ROOT);
-        if (exercise.name().toLowerCase(Locale.ROOT).contains(query)) {
+        if (exercise.name().toLowerCase(Locale.ROOT).contains(query)
+                || catalog.english.getOrDefault(exercise.id(), "").toLowerCase(Locale.ROOT).contains(query)) {
             return true;
         }
         return containsQuery(exercise.targetRegions(), query)
@@ -4055,14 +4107,55 @@ public final class MainActivity extends Activity {
 
     private View recordCard(final int index, SessionRecord record) {
         LinearLayout card = card();
-        card.addView(text(record.title.length() == 0 ? record.time : record.time + " · " + record.title,
-                15, Typeface.BOLD, INK));
-        if (record.duration.length() > 0) {
-            card.addView(text("训练用时：" + record.duration, 13, Typeface.BOLD, GREEN));
+        String clock = record.epochMillis > 0 ? record.time.replaceFirst("^[0-9]{2}-[0-9]{2} ", "") : record.time;
+        String name = record.title.replaceFirst(" · 日常训练$", "");
+        card.addView(text(name.isEmpty() ? clock : clock.isEmpty() ? name : clock + "  " + name, 16, Typeface.BOLD, INK));
+        List<String> summary = new ArrayList<>();
+        if (!record.duration.isEmpty()) summary.add("用时 " + record.duration);
+        if (record.total > 0) summary.add(recordProgress(record).split(" · ")[0]);
+        if (!summary.isEmpty()) {
+            card.addView(space(5));
+            card.addView(text(String.join(" · ", summary), 15, Typeface.BOLD, GREEN));
         }
-        if (record.total > 0) {
-            card.addView(text(recordProgress(record), 15, Typeface.BOLD, GREEN));
+        if (!record.pain.isEmpty() && !"无".equals(record.pain)) {
+            card.addView(space(6));
+            card.addView(text("疼痛" + record.pain, 14, Typeface.BOLD, "加重".equals(record.pain) ? CORAL : MUTED));
         }
+        List<String> watch = new ArrayList<>();
+        if (record.hrAvg > 0 && record.hrReliable) watch.add("平均心率 " + record.hrAvg);
+        JSONObject kcal = record.metrics.optJSONObject("activeKcal");
+        boolean active = kcal != null;
+        if (!active) kcal = record.metrics.optJSONObject("totalKcal");
+        if (kcal != null && kcal.optInt("coverage", 100) == 100)
+            watch.add((active ? "活动 " : "总消耗 ") + metricNumber(kcal, 0) + " 千卡");
+        if (!watch.isEmpty()) {
+            card.addView(space(5));
+            card.addView(text(String.join(" · ", watch), 13, Typeface.NORMAL, MUTED));
+        }
+        if (!record.note.trim().isEmpty()) {
+            card.addView(space(8));
+            card.addView(text(record.note, 14, Typeface.NORMAL, INK));
+        }
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        String key = recordKey(record);
+        boolean expanded = expandedRecords.contains(key);
+        details.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (expanded) addRecordDetails(details, index, record);
+        card.addView(space(10));
+        card.addView(pair(button(expanded ? "收起详情" : "展开详情", BG, GREEN, v -> {
+            boolean open = details.getVisibility() != View.VISIBLE;
+            if (open && details.getChildCount() == 0) addRecordDetails(details, index, record);
+            if (open) expandedRecords.add(key); else expandedRecords.remove(key);
+            details.setVisibility(open ? View.VISIBLE : View.GONE);
+            ((Button) v).setText(open ? "收起详情" : "展开详情");
+        }), button(record.note.isEmpty() ? "写心得" : "改心得", GREEN_SOFT, GREEN, v -> editRecordNote(recordKey(record)))));
+        card.addView(details);
+        return card;
+    }
+
+    private void addRecordDetails(LinearLayout card, int index, SessionRecord record) {
+        card.addView(space(10));
         if (record.hrAvg > 0) {
             card.addView(text("心率：平均 " + record.hrAvg + " · 最高 " + record.hrMax
                     + " · 最低 " + record.hrMin + " bpm", 13, Typeface.BOLD, HEART_RED));
@@ -4085,20 +4178,19 @@ public final class MainActivity extends Activity {
         if (record.feel.length() > 0) {
             card.addView(text("强度感受：" + record.feel, 13, Typeface.NORMAL, MUTED));
         }
-        if (record.pain.length() > 0) {
-            card.addView(text("疼痛变化：" + record.pain, 13, Typeface.NORMAL,
-                    "加重".equals(record.pain) ? CORAL : MUTED));
+        if (record.details.isEmpty()) {
+            for (String line : record.itemLines) {
+                card.addView(space(8));
+                card.addView(text(line, 14, Typeface.NORMAL, MUTED));
+            }
+        } else {
+            for (WorkoutEntry entry : record.details) {
+                card.addView(space(8));
+                card.addView(text(entry.summary(), 14, Typeface.NORMAL, INK));
+            }
         }
-        if (record.note.length() > 0) {
-            card.addView(text("训练心得：" + record.note, 13, Typeface.NORMAL, INK));
-        }
-        if (!record.itemLines.isEmpty()) {
-            card.addView(space(6));
-            if (record.details.isEmpty()) for (String line : record.itemLines) card.addView(text(line, 13, Typeface.NORMAL, MUTED));
-            else for (WorkoutEntry entry : record.details) card.addView(text(entry.line(), 13, Typeface.NORMAL, MUTED));
-        }
-        if (!record.timingNote.isEmpty()) card.addView(text(record.timingNote, 12, Typeface.NORMAL, MUTED));
-        card.addView(button("写心得 / 备注", GREEN_SOFT, GREEN, v -> editRecordNote(recordKey(record))), fullButton());
+        if (!record.timingNote.isEmpty() && (record.hrAvg > 0 || record.metrics.length() > 0))
+            card.addView(text(record.timingNote, 12, Typeface.NORMAL, MUTED));
         card.addView(button("修改动作、次数与重量", BG, GREEN, v -> editRecordItems(recordKey(record))), fullButton());
         card.addView(space(10));
         // 按钮永远留着：以前只在 hrAvg==0 时显示，第一次读到脏数据后就再也改不回来了。
@@ -4116,14 +4208,12 @@ public final class MainActivity extends Activity {
         actions.addView(button("删除", Color.rgb(248, 235, 232), CORAL, v -> deleteRecord(index)),
                 new LinearLayout.LayoutParams(0, dp(40), 1f));
         card.addView(actions);
-        return card;
     }
 
     private void renderWatchMetrics(LinearLayout card, SessionRecord record) {
         JSONObject active = record.metrics.optJSONObject("activeKcal"), total = record.metrics.optJSONObject("totalKcal");
         if (active != null) card.addView(text("活动消耗：" + metricNumber(active, 0) + " 千卡", 19, Typeface.BOLD, GREEN));
         else if (total != null) card.addView(text("消耗热量：" + metricNumber(total, 0) + " 千卡（总热量）", 19, Typeface.BOLD, GREEN));
-        else card.addView(text("消耗热量：暂无数据", 15, Typeface.BOLD, MUTED));
         if (total != null && active != null) card.addView(text("总热量：" + metricNumber(total, 0) + " 千卡（含静息消耗）", 13, Typeface.NORMAL, MUTED));
         else if (total != null) card.addView(text("总热量含静息消耗；活动热量暂无数据。", 12, Typeface.NORMAL, MUTED));
         JSONObject calories = active != null ? active : total;
@@ -4343,11 +4433,27 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void chooseEquipment(Runnable onSave) {
+        List<String> options = equipmentOptions();
+        boolean[] checked = new boolean[options.size()];
+        for (int i = 0; i < checked.length; i++) checked[i] = equipment.contains(options.get(i));
+        new AlertDialog.Builder(this).setTitle("选择可用器械和支撑物")
+                .setMultiChoiceItems(options.toArray(new String[0]), checked, (d, i, value) -> checked[i] = value)
+                .setNegativeButton("取消", null).setPositiveButton("保存", (d, w) -> {
+                    for (int i = 0; i < checked.length; i++) {
+                        if (checked[i]) equipment.add(options.get(i)); else equipment.remove(options.get(i));
+                    }
+                    saveState();
+                    onSave.run();
+                }).show();
+    }
+
     private void renderSettings() {
         currentTab = "settings";
         clear();
         content.addView(title("设置", "强度、体能评估、器械和伤痛"));
         content.addView(appUpdateCard());
+        content.addView(aiSettingsCard());
         content.addView(button("今天显示哪些内容", SURFACE, GREEN, v -> {
             boolean[] selected = {lifePrefs().getBoolean("showTraining", true), lifePrefs().getBoolean("showMeals", true)};
             new AlertDialog.Builder(this).setTitle("首页内容")
@@ -4361,7 +4467,6 @@ public final class MainActivity extends Activity {
                         renderToday();
                     }).show();
         }), fullButton());
-        content.addView(reviewScopeButton(this::renderSettings), fullButton());
 
         LinearLayout intensityCard = card();
         intensityCard.addView(section("默认强度与时长"));
@@ -4411,22 +4516,9 @@ public final class MainActivity extends Activity {
 
         LinearLayout equipmentCard = card();
         equipmentCard.addView(section("可用器械"));
-        for (String item : equipmentOptions()) {
-            CheckBox checkBox = new CheckBox(this);
-            checkBox.setText(item);
-            checkBox.setTextColor(INK);
-            checkBox.setTextSize(15);
-            checkBox.setChecked(equipment.contains(item));
-            checkBox.setOnCheckedChangeListener((CompoundButton buttonView, boolean isChecked) -> {
-                if (isChecked) {
-                    equipment.add(item);
-                } else {
-                    equipment.remove(item);
-                }
-                saveState();
-            });
-            equipmentCard.addView(checkBox);
-        }
+        equipmentCard.addView(text(join(new ArrayList<>(equipment)), 14, Typeface.NORMAL, MUTED));
+        equipmentCard.addView(button("选择器械和支撑物", GREEN_SOFT, GREEN,
+                v -> chooseEquipment(this::renderSettings)), fullButton());
         content.addView(equipmentCard);
 
         LinearLayout painCard = card();
@@ -4451,10 +4543,9 @@ public final class MainActivity extends Activity {
         LinearLayout safety = card();
         safety.addView(section("安全边界"));
         safety.addView(text("这里用于帮助推荐避开可能刺激的动作，不用于诊断或治疗。急性损伤、麻木、放射痛、胸闷、头晕或疼痛持续加重时，请先咨询医生或物理治疗师。", 14, Typeface.NORMAL, MUTED));
-        safety.addView(text("自动推荐仅使用已复核动作；动作库仍可查看全部动作。", 14, Typeface.BOLD, GREEN));
+        safety.addView(text("自动推荐会根据可用器械和伤痛设置筛选新库动作。", 14, Typeface.BOLD, GREEN));
         content.addView(safety);
 
-        content.addView(aiSettingsCard());
 
         LinearLayout backup = card();
         backup.addView(section("数据备份与迁移"));
@@ -4508,10 +4599,10 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 34) {
             watch.addView(text("从健康连接读取本次训练的心率、活动热量、总热量、步数和距离，只保存已授权且实际读到的数据。请先让手表配套 App 将数据同步到健康连接。", 14, Typeface.NORMAL, MUTED));
             watch.addView(space(10));
-            if (healthPermissionGranted()) {
-                watch.addView(noteBox("已授权部分或全部运动数据。训练结束后自动同步；旧记录可点“同步手表数据”。", GREEN));
-            }
+            watch.addView(text(healthGrantSummary(), 14, Typeface.BOLD, GREEN));
+            watch.addView(button("打开健康连接", GREEN_SOFT, GREEN, v -> openHealthSettings()), fullButton());
             if (!allHealthPermissionsGranted()) {
+                watch.addView(space(8));
                 watch.addView(button("授权心率、热量等运动数据", HEART_RED, Color.WHITE, v -> {
                     pendingHeartRateRecordKey = null;
                     requestPermissions(HEALTH_PERMISSIONS, REQ_HEALTH_PERMISSION);
@@ -4702,141 +4793,157 @@ public final class MainActivity extends Activity {
         program = new ProgramBuilder().build(program.goal(), level, program.daysPerWeek(), assessmentCap());
     }
 
+    private SharedPreferences aiPrefs() { return getSharedPreferences("ai_services", MODE_PRIVATE); }
+
     private View aiSettingsCard() {
         LinearLayout card = card();
-        card.addView(section("AI 推荐（可选）"));
-        card.addView(text("开启后，「饮食」会理解你当下的状态，支持库内挑选、联网菜谱、图片识别和链接解析；"
-                        + "训练推荐仍先在本地做安全过滤，AI 只在安全动作里挑选。",
-                14, Typeface.NORMAL, MUTED));
-        card.addView(space(6));
-        card.addView(noteBox("开启即代表：菜名、你输入的状态、训练目标和待识别图片会发送到 Google Gemini；"
-                + "联网菜谱会发送到你选择的 Gemini 或 Groq。伤痛和心率等健康数据不会发送。关闭或未填对应 Key 时，"
-                + "相关 AI 功能不可用，其余推荐使用本地逻辑。", AMBER));
-        card.addView(space(10));
-
-        final CheckBox enable = new CheckBox(this);
-        enable.setText("启用 AI 推荐");
-        enable.setTextColor(INK);
-        enable.setTextSize(15);
-        enable.setChecked(aiEnabled);
-        card.addView(enable);
-
-        card.addView(space(6));
-        card.addView(text("Gemini API Key（在 Google AI Studio 免费获取）", 13, Typeface.BOLD, MUTED));
-        final EditText key = new EditText(this);
-        key.setHint("粘贴你的 API Key");
-        key.setSingleLine(true);
-        key.setText(aiApiKey);
-        card.addView(key);
-
-        card.addView(space(6));
-        card.addView(text("普通 AI 模型（训练、库内推荐和图片识别）", 13, Typeface.BOLD, MUTED));
-        final EditText model = new EditText(this);
-        model.setHint(GeminiModelName.DEFAULT_MODEL);
-        model.setSingleLine(true);
-        model.setText(aiModel);
-        card.addView(model);
-
-        card.addView(space(12));
-        card.addView(section("联网搜索服务"));
-        final RadioGroup searchProvider = new RadioGroup(this);
-        searchProvider.setOrientation(RadioGroup.HORIZONTAL);
-        final RadioButton providerGroq = new RadioButton(this);
-        providerGroq.setText("Groq（免费）");
-        providerGroq.setTextColor(INK);
-        final RadioButton providerGemini = new RadioButton(this);
-        providerGemini.setText("Gemini");
-        providerGemini.setTextColor(INK);
-        providerGroq.setId(View.generateViewId());
-        providerGemini.setId(View.generateViewId());
-        searchProvider.addView(providerGroq, new RadioGroup.LayoutParams(0, dp(44), 1f));
-        searchProvider.addView(providerGemini, new RadioGroup.LayoutParams(0, dp(44), 1f));
-        searchProvider.check(isGroqSearchProvider() ? providerGroq.getId() : providerGemini.getId());
-        card.addView(searchProvider);
-
-        card.addView(text("联网搜索 API Key", 13, Typeface.BOLD, MUTED));
-        card.addView(text("Groq 使用 gsk_ 开头的免费 Key；Gemini 可留空并复用上面的 Key。",
-                12, Typeface.NORMAL, MUTED));
-        final EditText searchKey = new EditText(this);
-        searchKey.setHint(isGroqSearchProvider() ? "粘贴 Groq API Key" : "留空 = 使用上面的 Gemini Key");
-        searchKey.setSingleLine(true);
-        searchKey.setText(aiSearchApiKey);
-        card.addView(searchKey);
-
-        card.addView(space(6));
-        card.addView(text("联网搜索 API 地址", 13, Typeface.BOLD, MUTED));
-        final EditText searchEndpoint = new EditText(this);
-        searchEndpoint.setHint(GroqEndpoint.DEFAULT_ENDPOINT);
-        searchEndpoint.setSingleLine(true);
-        searchEndpoint.setText(aiSearchEndpoint);
-        searchEndpoint.setEnabled(isGroqSearchProvider());
-        card.addView(searchEndpoint);
-
-        card.addView(space(6));
-        card.addView(text("联网搜索模型", 13, Typeface.BOLD, MUTED));
-        final EditText searchModel = new EditText(this);
-        searchModel.setHint(isGroqSearchProvider() ? GroqEndpoint.DEFAULT_MODEL : GeminiModelName.DEFAULT_MODEL);
-        searchModel.setSingleLine(true);
-        searchModel.setText(aiSearchModel);
-        card.addView(searchModel);
-
-        providerGroq.setOnClickListener(v -> {
-            searchEndpoint.setEnabled(true);
-            searchEndpoint.setHint(GroqEndpoint.DEFAULT_ENDPOINT);
-            searchKey.setHint("粘贴 Groq API Key");
-            String current = searchModel.getText().toString().trim();
-            if (current.length() == 0 || current.startsWith("gemini-")) {
-                searchModel.setText(GroqEndpoint.DEFAULT_MODEL);
-            }
-            if (searchEndpoint.getText().toString().trim().length() == 0) {
-                searchEndpoint.setText(GroqEndpoint.DEFAULT_ENDPOINT);
-            }
-        });
-        providerGemini.setOnClickListener(v -> {
-            searchEndpoint.setEnabled(false);
-            searchKey.setHint("留空 = 使用上面的 Gemini Key");
-            String current = searchModel.getText().toString().trim();
-            if (current.length() == 0 || current.startsWith("groq/")) {
-                searchModel.setText(GeminiModelName.DEFAULT_MODEL);
-            }
-        });
-
-        card.addView(space(10));
-        card.addView(button("保存 AI 设置", GREEN, Color.WHITE, v -> {
-            aiEnabled = enable.isChecked();
-            aiApiKey = key.getText().toString().trim();
-            aiModel = GeminiModelName.normalize(model.getText().toString());
-            aiSearchProvider = searchProvider.getCheckedRadioButtonId() == providerGroq.getId()
-                    ? SEARCH_PROVIDER_GROQ : SEARCH_PROVIDER_GEMINI;
-            aiSearchApiKey = searchKey.getText().toString().trim();
-            if (isGroqSearchProvider()) {
-                aiSearchEndpoint = GroqEndpoint.normalize(searchEndpoint.getText().toString());
-                aiSearchModel = searchModel.getText().toString().trim();
-                if (aiSearchModel.length() == 0) {
-                    aiSearchModel = GroqEndpoint.DEFAULT_MODEL;
-                }
-            } else {
-                aiSearchEndpoint = "";
-                aiSearchModel = GeminiModelName.normalize(searchModel.getText().toString());
-            }
-            saveState();
-            if (aiEnabled && aiApiKey.length() == 0) {
-                Toast.makeText(this, "已开启，但还没填 Key，暂时仍用本地推荐", Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(this, aiEnabled ? "已开启 AI 推荐" : "已保存（AI 关闭，使用本地推荐）",
-                        Toast.LENGTH_SHORT).show();
-            }
-            renderSettings();
-        }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-        card.addView(space(8));
-        card.addView(button("如何获取免费 Key（打开 AI Studio）", Color.rgb(236, 240, 234), INK,
-                v -> openExternal("https://aistudio.google.com/app/apikey")),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        card.addView(space(8));
-        card.addView(button("获取 Groq 免费 Key", Color.rgb(236, 240, 234), INK,
-                v -> openExternal("https://console.groq.com/keys")),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        card.addView(section("AI 推荐"));
+        card.addView(text(!aiEnabled ? "已关闭，使用本地推荐"
+                : "日常 · " + (aiConfigured() ? generalAi.service.label : "未配置")
+                + "    联网 · " + (webSearchConfigured() ? webAi.service.label : "未配置"), 14, Typeface.NORMAL, MUTED));
+        card.addView(button("AI 菜谱与模型设置", GREEN_SOFT, GREEN, v -> showAiSettings()), fullButton());
         return card;
+    }
+
+    private final class ServiceFields {
+        final boolean web;
+        final Button picker;
+        final EditText key, model, endpoint;
+        final TextView hint;
+        AiProfile selected;
+        String reenterFor = "";
+
+        ServiceFields(LinearLayout box, boolean web) {
+            this.web = web;
+            box.addView(space(14));
+            box.addView(section(web ? "联网菜谱与链接" : "日常推荐与识图"));
+            picker = button("", GREEN_SOFT, GREEN, v -> choose());
+            box.addView(picker, fullButton());
+            endpoint = field(box, "HTTPS 接口地址", false);
+            key = field(box, "API Key", true);
+            model = field(box, "模型名称", false);
+            hint = text("", 13, Typeface.NORMAL, MUTED);
+            box.addView(hint);
+            bind(web ? webAi : generalAi);
+        }
+
+        EditText field(LinearLayout box, String label, boolean password) {
+            EditText input = new EditText(MainActivity.this);
+            input.setSingleLine(true);
+            input.setTextSize(15);
+            input.setHint(label);
+            input.setContentDescription((web ? "联网" : "日常") + label);
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | (password
+                    ? android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD : android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+            if (password) {
+                input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+                input.setSaveEnabled(false);
+            }
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(text(password ? "密钥" : label.startsWith("HTTPS") ? "地址" : "模型", 14, Typeface.NORMAL, INK),
+                    new LinearLayout.LayoutParams(dp(48), -2));
+            row.addView(input, new LinearLayout.LayoutParams(0, dp(48), 1));
+            box.addView(row);
+            return input;
+        }
+
+        void bind(AiProfile profile) {
+            selected = profile;
+            reenterFor = "";
+            AiService service = profile.service;
+            picker.setText(service.label + "  ▾");
+            boolean custom = service == AiService.CUSTOM;
+            ((View) endpoint.getParent()).setVisibility(custom ? View.VISIBLE : View.GONE);
+            endpoint.setText(custom ? profile.endpoint : "");
+            key.setText(profile.key);
+            model.setText(profile.model);
+            hint.setText(custom ? (web ? "需使用自带联网搜索的 Chat Completions 模型，普通对话模型无法搜索。"
+                    : "可填 Base URL 或完整 Chat Completions 地址。识图需视觉模型。")
+                    : web ? "与日常服务相同时，密钥留空可复用。请使用支持搜索的模型。"
+                    : "识图需选择支持图片输入的模型。");
+        }
+
+        void choose() {
+            List<AiService> options = new ArrayList<>();
+            List<String> names = new ArrayList<>();
+            for (AiService service : AiService.values()) {
+                if (web && !service.canSearch()) continue;
+                options.add(service);
+                names.add(service.label);
+            }
+            new AlertDialog.Builder(MainActivity.this).setTitle(web ? "联网服务" : "日常服务")
+                    .setItems(names.toArray(new String[0]), (d, i) -> {
+                        AiService next = options.get(i);
+                        if (next == selected.service) return;
+                        AiProfile current = web ? webAi : generalAi;
+                        bind(next == current.service ? current : AiProfile.read(aiPrefs(), web, next));
+                    }).show();
+        }
+
+        AiProfile value() {
+            String url = endpoint.getText().toString().trim();
+            String secret = key.getText().toString().trim();
+            AiProfile result;
+            try {
+                result = new AiProfile(selected.service, secret, url, model.getText().toString(), web);
+            } catch (IllegalArgumentException e) {
+                endpoint.setError(e.getMessage()); endpoint.requestFocus(); return null;
+            }
+            if (selected.service == AiService.CUSTOM && !secret.isEmpty()) {
+                if (result.endpoint.isEmpty()) {
+                    endpoint.setError("请填写 HTTPS 接口地址"); endpoint.requestFocus(); return null;
+                }
+                if (result.model.isEmpty()) {
+                    model.setError("请填写模型名称"); model.requestFocus(); return null;
+                }
+                if (secret.equals(selected.key) && !result.endpoint.equals(selected.endpoint)
+                        && !result.endpoint.equals(reenterFor)) {
+                    reenterFor = result.endpoint;
+                    key.setText(""); key.setError("地址已更改，请重新输入对应密钥"); key.requestFocus(); return null;
+                }
+            }
+            return result;
+        }
+    }
+
+    private void showAiSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(18), dp(6), dp(18), dp(12));
+        box.setOrientation(LinearLayout.VERTICAL);
+        CheckBox enable = new CheckBox(this);
+        enable.setText("启用 AI 推荐");
+        enable.setChecked(aiEnabled);
+        box.addView(enable);
+        box.addView(text("使用时，相关描述、图片、链接或训练目标会发送给所选服务。各服务单独保存密钥，费用以服务商为准。", 13, Typeface.NORMAL, MUTED));
+        ServiceFields normal = new ServiceFields(box, false);
+        ServiceFields web = new ServiceFields(box, true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("AI 菜谱与模型设置")
+                .setView(scroll).setPositiveButton("保存", null).setNegativeButton("取消", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            AiProfile mainProfile = normal.value(), search = web.value();
+            if (mainProfile == null || search == null) return;
+            SharedPreferences.Editor settings = aiPrefs().edit();
+            // Preserve both pre-upgrade profiles on the first provider change.
+            generalAi.save(settings, false);
+            webAi.save(settings, true);
+            mainProfile.save(settings, false);
+            search.save(settings, true);
+            if (!settings.commit()) { Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_SHORT).show(); return; }
+            generalAi = mainProfile;
+            webAi = search;
+            aiEnabled = enable.isChecked();
+            getSharedPreferences("fitness_state", MODE_PRIVATE).edit().putBoolean("aiEnabled", aiEnabled)
+                    .remove("aiApiKey").remove("aiModel").remove("aiSearchApiKey")
+                    .remove("aiSearchModel").remove("aiSearchProvider").remove("aiSearchEndpoint").apply();
+            dialog.dismiss();
+            Toast.makeText(this, aiEnabled && !aiConfigured() && !webSearchConfigured() ?
+                    "已保存，填写密钥后可使用 AI" : "已保存 AI 设置", Toast.LENGTH_SHORT).show();
+            if ("settings".equals(currentTab)) renderSettings();
+        }));
+        dialog.show();
     }
 
     private void exportRecords() {
@@ -5146,6 +5253,7 @@ public final class MainActivity extends Activity {
         askActions.addView(button("联网找菜", BLUE, Color.WHITE, v -> recommendFood(true)),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ask.addView(askActions);
+        ask.addView(button("AI 菜谱设置", BG, GREEN, v -> showAiSettings()), fullButton());
         ask.addView(space(6));
         ask.addView(text("联网只搜 " + RecipeSources.recipePromptList() + "，其他来源不采用。",
                 11, Typeface.NORMAL, MUTED));
@@ -5402,7 +5510,7 @@ public final class MainActivity extends Activity {
         renderMealIdeas();
         final String slot = scienceSlot.length() == 0 ? currentMealSlot() : scienceSlot;
         String prompt = buildFoodPrompt(foodPreferenceText, slot);
-        geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
+        generateAi(prompt, new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
                 aiThinking = false;
@@ -6686,7 +6794,7 @@ public final class MainActivity extends Activity {
         }
         final String source = uri.toString();
         final AlertDialog busy = showBusy("AI 正在识别菜谱…");
-        geminiClient.generate(aiApiKey, aiModel, recipeExtractionPrompt(), image.bytes, image.mimeType,
+        generateAi(recipeExtractionPrompt(), image.bytes, image.mimeType,
                 new GeminiClient.Callback() {
                     @Override
                     public void onResult(String text) {
@@ -6715,6 +6823,10 @@ public final class MainActivity extends Activity {
     private void importRecipeFromLink(final String url) {
         final AlertDialog busy = showBusy("正在抓取并解析链接…");
         String prompt = recipeExtractionPrompt() + "\n\n请使用联网访问工具直接读取这个公开菜谱链接：" + url;
+        if (!webSearchConfigured() || (webAi.service != AiService.GEMINI && webAi.service != AiService.GROQ)) {
+            fallbackFetchRecipeLink(url, busy);
+            return;
+        }
         generateUrlWithWebProvider(prompt, new GeminiClient.Callback() {
             @Override
             public void onModelFallback(String requestedModel, String fallbackModel) {
@@ -6762,7 +6874,7 @@ public final class MainActivity extends Activity {
                         }
                         String prompt = recipeExtractionPrompt() + "\n\n网页内容：\n"
                                 + (content.length() > 6000 ? content.substring(0, 6000) : content);
-                        geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
+                        GeminiClient.Callback parse = new GeminiClient.Callback() {
                             @Override
                             public void onResult(String text) {
                                 busy.dismiss();
@@ -6782,7 +6894,9 @@ public final class MainActivity extends Activity {
                                 Toast.makeText(MainActivity.this,
                                         "解析失败：" + message, Toast.LENGTH_LONG).show();
                             }
-                        });
+                        };
+                        if (aiConfigured()) generateAi(prompt, parse);
+                        else generateWithWebProvider(prompt, parse);
                     }
                 });
             }
@@ -6991,7 +7105,7 @@ public final class MainActivity extends Activity {
         if (!editorDraft.ingredients.isEmpty()) {
             prompt.append("配料：").append(join(editorDraft.ingredients)).append("\n");
         }
-        geminiClient.generate(aiApiKey, aiModel, prompt.toString(), new GeminiClient.Callback() {
+        generateAi(prompt.toString(), new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
                 busy.dismiss();
@@ -7085,9 +7199,9 @@ public final class MainActivity extends Activity {
     private void promptEnableAi(String feature) {
         new AlertDialog.Builder(this)
                 .setTitle(feature + "需要 AI")
-                .setMessage("请先在「设置 → AI 推荐」里开启 AI，并为该功能填入 Gemini 或 Groq API Key。")
+                .setMessage("请开启 AI 并为该功能配置服务和密钥。")
                 .setNegativeButton("以后再说", null)
-                .setPositiveButton("去设置", (dialog, which) -> renderSettings())
+                .setPositiveButton("去设置", (dialog, which) -> showAiSettings())
                 .show();
     }
 
@@ -7222,12 +7336,15 @@ public final class MainActivity extends Activity {
         box.setPadding(dp(18), dp(8), dp(18), dp(4));
         final WebView[] detailWeb = new WebView[1];
         final AlertDialog[] dialogRef = new AlertDialog[1];
-        box.addView(buildMediaView(exercise, dp(210), detailWeb));
+        box.addView(hasClip(exercise) ? clipView(exercise, true) : buildMediaView(exercise, dp(210), detailWeb));
+        box.addView(space(10));
+        box.addView(text(equipmentLabel(exercise) + " · " + join(exercise.primaryMuscles().isEmpty()
+                ? exercise.targetRegions() : exercise.primaryMuscles()), 14, Typeface.BOLD, GREEN));
+        box.addView(space(8));
         box.addView(section("动作要点"));
         addNumberedSteps(box, exercise.instructions());
         box.addView(space(8));
         if (inSession && sessionVisible) {
-            box.addView(text("器械 · " + equipmentLabel(exercise), 14, Typeface.BOLD, INK));
             for (String note : exercise.commonMistakes()) box.addView(text("· " + note, 14, Typeface.NORMAL, MUTED));
             ScrollView sheet = new ScrollView(this);
             sheet.addView(box);
@@ -7238,13 +7355,11 @@ public final class MainActivity extends Activity {
             details.getWindow().setGravity(Gravity.BOTTOM);
             return;
         }
-        box.addView(text(exerciseReviews.description(exercise, effectiveMedia(exercise)),
-                13, Typeface.NORMAL, isReviewed(exercise) ? GREEN : AMBER));
-        String reviewSource = exerciseReviews.source(exercise);
-        if (isWebUrl(reviewSource)) box.addView(externalLinkText("查看复核参考资料", reviewSource, 12));
-        box.addView(button("复核这个动作", GREEN_SOFT, GREEN, v -> {
-            dialogRef[0].dismiss(); showExerciseReview(exercise);
-        }), fullButton());
+        if (!isCurrent(exercise) && !isReviewed(exercise)) {
+            box.addView(button("个人复核", GREEN_SOFT, GREEN, v -> {
+                dialogRef[0].dismiss(); showExerciseReview(exercise);
+            }), fullButton());
+        }
         String detailMedia = effectiveMedia(exercise);
         if (isWebUrl(detailMedia) && !isImageUrl(detailMedia)) {
             box.addView(button("▶ 在浏览器打开示范", BLUE, Color.WHITE, v -> openExternal(detailMedia)),
@@ -7269,41 +7384,22 @@ public final class MainActivity extends Activity {
                 });
         favRef[0] = fav;
         box.addView(fav, fullButton());
-        box.addView(space(8));
-        if (!inSession) box.addView(button("删除动作", Color.rgb(248, 235, 232), CORAL,
-                v -> confirmDeleteExercise(exercise, dialogRef[0])),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        box.addView(space(8));
-        box.addView(text(join(exercise.targetRegions()) + " · " + join(exercise.movementPatterns()), 14, Typeface.BOLD, BLUE));
-        box.addView(text("器械：" + equipmentLabel(exercise), 14, Typeface.NORMAL, INK));
-        if (!exercise.primaryMuscles().isEmpty()) {
-            box.addView(text("目标肌群：" + join(exercise.primaryMuscles()), 14, Typeface.NORMAL, INK));
-        }
-        if (!exercise.secondaryMuscles().isEmpty()) {
-            box.addView(text("辅助肌群：" + join(exercise.secondaryMuscles()), 14, Typeface.NORMAL, MUTED));
-        }
-        box.addView(text("证据：" + effectiveStatus(exercise).label(), 14, Typeface.NORMAL, INK));
-        if (exercise.source().length() > 0) {
-            box.addView(text("来源：" + exercise.source(), 12, Typeface.NORMAL, MUTED));
+        if (!inSession && isCurrent(exercise)) {
+            box.addView(button("练这个动作", GREEN, Color.WHITE, v -> {
+                dialogRef[0].dismiss();
+                previewSingleExercise(exercise);
+            }), fullButton());
         }
         if (!exercise.commonMistakes().isEmpty()) {
             box.addView(section("常见错误"));
-            for (String mistake : exercise.commonMistakes()) {
-                box.addView(text("· " + mistake, 14, Typeface.NORMAL, MUTED));
-            }
+            for (String mistake : exercise.commonMistakes()) box.addView(text(mistake, 14, Typeface.NORMAL, MUTED));
         }
-        if (!exercise.substitutions().isEmpty()) {
-            box.addView(section("替代动作"));
-            box.addView(text(join(exercise.substitutions()), 14, Typeface.NORMAL, MUTED));
-        }
-
-        if (exercise.evidenceStatus() == EvidenceStatus.USER_UNVERIFIED) {
-            box.addView(space(12));
-            box.addView(text("个人动作完成四项复核后可进入自动推荐；旧版验证标记不等于示范已复核。", 13, Typeface.NORMAL, MUTED));
-        } else if (exercise.evidenceStatus() == EvidenceStatus.DEFAULT_LIBRARY) {
-            box.addView(space(12));
-            box.addView(text("这是默认动作库资料。中文步骤、器械和肌群已完成结构化校验；"
-                    + "但不代表医疗或专业教练背书。", 13, Typeface.NORMAL, MUTED));
+        if (!exercise.substitutions().isEmpty()) box.addView(text("替代动作 · " + join(exercise.substitutions()), 14, Typeface.NORMAL, MUTED));
+        String[] original = catalog.original.get(exercise.id());
+        if (original != null && original.length > 0) {
+            box.addView(button("查看英文原步骤", BG, GREEN, v ->
+                    new AlertDialog.Builder(this).setTitle(catalog.english.get(exercise.id()))
+                            .setMessage(String.join("\n\n", original)).setPositiveButton("返回", null).show()), fullButton());
         }
 
         ScrollView scroll = new ScrollView(this);
@@ -7312,7 +7408,7 @@ public final class MainActivity extends Activity {
                 .setTitle(exercise.name())
                 .setView(scroll)
                 .setPositiveButton("关闭", null);
-        if (!inSession) builder.setNeutralButton("编辑", (dialog, which) -> editExercise(exercise));
+        if (!inSession && !isCurrent(exercise)) builder.setNeutralButton("编辑", (dialog, which) -> editExercise(exercise));
         AlertDialog dialog = builder.create();
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
@@ -7325,45 +7421,54 @@ public final class MainActivity extends Activity {
 
     private Set<String> reviewedIdsForRecommendation() {
         Set<String> ids = new LinkedHashSet<>();
-        for (Exercise e : allExercises()) if (isReviewed(e)) ids.add(e.id());
+        for (Exercise e : customExercises) if (isReviewed(e)) ids.add(e.id());
         return ids;
     }
 
     private RecommendationEngine engine() {
-        List<Exercise> reviewed = new ArrayList<>();
-        for (Exercise e : allExercises()) if (isReviewed(e)) reviewed.add(e);
-        return new RecommendationEngine(reviewed);
+        List<Exercise> automatic = new ArrayList<>();
+        for (Exercise e : catalog.entries.values()) {
+            if (catalog.automatic.contains(e.id()) && canTrain(e)) automatic.add(e);
+        }
+        for (Exercise e : customExercises) if (canTrain(e)) automatic.add(e);
+        return new RecommendationEngine(automatic);
+    }
+
+    private boolean isCurrent(Exercise exercise) {
+        return catalog.entries.get(exercise.id()) == exercise;
     }
 
     private boolean isReviewed(Exercise exercise) {
         return exerciseReviews != null && exerciseReviews.reviewed(exercise, effectiveMedia(exercise));
     }
 
-    private String reviewLabel(Exercise exercise) { return isReviewed(exercise) ? "已复核" : "未复核"; }
+    private boolean canTrain(Exercise e) {
+        if (deletedExerciseIds.contains(e.id())) return false;
+        return isCurrent(e) ? !mediaOverrides.containsKey(e.id()) : isReviewed(e);
+    }
 
     private List<Exercise> trainingExercises() {
         List<Exercise> result = new ArrayList<>();
-        for (Exercise e : allExercises()) if (!reviewedOnly || isReviewed(e)) result.add(e);
+        for (Exercise e : catalog.entries.values()) if (canTrain(e)) result.add(e);
+        for (Exercise e : customExercises) if (canTrain(e)) result.add(e);
+        result.sort(java.util.Comparator.comparingInt(e -> favoriteIds.contains(e.id()) ? 0 : 1));
         return result;
     }
 
-    private boolean matchesReviewFilter(Exercise e) {
-        if ("已复核".equals(libraryReviewFilter)) return isReviewed(e);
-        if ("未复核".equals(libraryReviewFilter)) return !isReviewed(e);
-        if (!"全部状态".equals(libraryReviewFilter) && isReviewed(e)) return false;
-        String description = exerciseReviews.description(e, effectiveMedia(e));
-        if ("待补图".equals(libraryReviewFilter)) return (effectiveMedia(e) == null || effectiveMedia(e).isEmpty())
-                || (isLocalUri(effectiveMedia(e)) && !canReadLocalMedia(effectiveMedia(e))) || description.contains("待补图");
-        if ("待修图".equals(libraryReviewFilter)) return !isReviewed(e) && description.contains("待修图");
-        if ("待核逻辑".equals(libraryReviewFilter)) return !isReviewed(e) && !description.contains("待修图")
-                && !description.contains("待补图");
-        return true;
+    private boolean matchesSource(Exercise e) {
+        if ("视频示范".equals(librarySource)) return hasClip(e);
+        if ("旧库归档".equals(librarySource)) return !isCurrent(e) && !isCustomExercise(e);
+        return isCurrent(e) || isCustomExercise(e) || "已标心".equals(libraryFilter);
     }
 
-    private Button reviewScopeButton(Runnable refresh) {
-        Button label = button("训练选材：仅已复核", GREEN_SOFT, GREEN, v ->
-                Toast.makeText(this, "推荐只使用资料与示范均已复核的动作", Toast.LENGTH_SHORT).show());
-        return label;
+    // Manual choices and saved legacy routines still pass the same local pain/equipment gates.
+    private Set<String> allowedForSession(List<WorkoutItem> items) {
+        List<Exercise> selected = new ArrayList<>();
+        for (WorkoutItem item : items) if (canTrain(item.exercise())) selected.add(item.exercise());
+        Set<String> result = new HashSet<>();
+        RecommendationInput input = inputBuilder("", true).includeUserUnverified(true).build();
+        for (Exercise e : new RecommendationEngine(selected).safeCandidates(input)) result.add(e.id());
+        return result;
     }
 
     private boolean checkRequiredEquipmentSelection(List<WorkoutItem> items) {
@@ -7380,11 +7485,11 @@ public final class MainActivity extends Activity {
 
     private boolean checkReviewedSelection(List<WorkoutItem> items) {
         List<String> conflicts = new ArrayList<>();
-        for (WorkoutItem item : items) if (!isReviewed(item.exercise()) && !conflicts.contains(item.exercise().name()))
+        for (WorkoutItem item : items) if (!canTrain(item.exercise()) && !conflicts.contains(item.exercise().name()))
             conflicts.add(item.exercise().name());
         if (conflicts.isEmpty()) return true;
-        new AlertDialog.Builder(this).setTitle("这套训练含未复核动作")
-                .setMessage("当前选择了仅已复核：\n" + join(conflicts)
+        new AlertDialog.Builder(this).setTitle("这套训练含不可用的动作")
+                .setMessage("请检查这些旧库或个人动作\n" + join(conflicts)
                         + "\n请替换或复核这些动作，再开始训练。")
                 .setPositiveButton("知道了", null).show();
         return false;
@@ -7431,7 +7536,6 @@ public final class MainActivity extends Activity {
 
     private void loadState() {
         SharedPreferences prefs = getSharedPreferences("fitness_state", MODE_PRIVATE);
-        reviewedOnly = true;
         waitBetweenSets = prefs.getBoolean("waitBetweenSets", false);
         quickMinutes = prefs.getInt("quickMinutes", 8);
         if (quickMinutes != 8 && quickMinutes != 15 && quickMinutes != 25) quickMinutes = 8;
@@ -7455,27 +7559,8 @@ public final class MainActivity extends Activity {
         voiceEnabled = prefs.getBoolean("voiceEnabled", true);
         voiceCues.setEnabled(voiceEnabled);
         aiEnabled = prefs.getBoolean("aiEnabled", false);
-        aiApiKey = prefs.getString("aiApiKey", "");
-        aiModel = GeminiModelName.normalize(prefs.getString("aiModel", GeminiModelName.DEFAULT_MODEL));
-        aiSearchApiKey = prefs.getString("aiSearchApiKey", "");
-        String savedSearchModel = prefs.getString("aiSearchModel", "").trim();
-        aiSearchProvider = prefs.getString("aiSearchProvider", "").trim();
-        if (aiSearchProvider.length() == 0) {
-            aiSearchProvider = savedSearchModel.startsWith("groq/") || aiSearchApiKey.startsWith("gsk_")
-                    ? SEARCH_PROVIDER_GROQ : SEARCH_PROVIDER_GEMINI;
-        }
-        if (isGroqSearchProvider()) {
-            aiSearchEndpoint = GroqEndpoint.normalize(prefs.getString(
-                    "aiSearchEndpoint", GroqEndpoint.DEFAULT_ENDPOINT));
-            aiSearchModel = savedSearchModel.length() == 0 ? GroqEndpoint.DEFAULT_MODEL : savedSearchModel;
-        } else {
-            aiSearchEndpoint = "";
-            aiSearchModel = savedSearchModel.length() == 0
-                    ? GeminiModelName.DEFAULT_MODEL : GeminiModelName.normalize(savedSearchModel);
-        }
-        if ("gemini-2.0-flash".equals(aiModel)) {
-            aiModel = GeminiModelName.DEFAULT_MODEL;
-        }
+        generalAi = AiProfile.load(aiPrefs(), prefs, false);
+        webAi = AiProfile.load(aiPrefs(), prefs, true);
         String savedEquipment = prefs.getString("equipment", null);
         if (savedEquipment != null) {
             equipment.clear();
@@ -7593,7 +7678,7 @@ public final class MainActivity extends Activity {
             }
             if (items.isEmpty()) throw new IllegalArgumentException("Empty workout");
             boolean active = d.optBoolean("active");
-            if (!active && items.stream().anyMatch(item -> !isReviewed(item.exercise()))) {
+            if (!active && items.stream().anyMatch(item -> !canTrain(item.exercise()))) {
                 prefs.edit().putString("unreviewedWorkoutDraft", raw).remove("workoutDraft").apply();
                 Toast.makeText(this, "旧课程含未复核动作，请重新安排这一练", Toast.LENGTH_LONG).show();
                 return;
@@ -7677,7 +7762,6 @@ public final class MainActivity extends Activity {
 
     private void saveState() {
         SharedPreferences.Editor editor = getSharedPreferences("fitness_state", MODE_PRIVATE).edit();
-        editor.putBoolean("reviewedOnlyV1", reviewedOnly);
         if (exerciseReviews != null) editor.putString("exerciseReviewsV1", exerciseReviews.save());
         editor.putInt("quickMinutes", quickMinutes);
         editor.putBoolean("quickGentle", quickGentle);
@@ -7695,12 +7779,6 @@ public final class MainActivity extends Activity {
         editor.putBoolean("programUseAi", programUseAi);
         editor.putBoolean("voiceEnabled", voiceEnabled);
         editor.putBoolean("aiEnabled", aiEnabled);
-        editor.putString("aiApiKey", aiApiKey);
-        editor.putString("aiModel", aiModel);
-        editor.putString("aiSearchApiKey", aiSearchApiKey);
-        editor.putString("aiSearchProvider", aiSearchProvider);
-        editor.putString("aiSearchEndpoint", aiSearchEndpoint);
-        editor.putString("aiSearchModel", aiSearchModel);
         editor.putString("equipment", encodeSet(equipment));
         editor.putString("favorites", encodeSet(favoriteIds));
         editor.putString("verified", encodeSet(verifiedIds));
@@ -8600,6 +8678,9 @@ public final class MainActivity extends Activity {
 
     private List<Exercise> allExercises() {
         List<Exercise> exercises = new ArrayList<Exercise>();
+        for (Exercise exercise : catalog.entries.values()) {
+            if (!deletedExerciseIds.contains(exercise.id())) exercises.add(exercise);
+        }
         for (Exercise exercise : seedExercises) {
             if (!deletedExerciseIds.contains(exercise.id())) {
                 exercises.add(exercise);
@@ -8626,6 +8707,10 @@ public final class MainActivity extends Activity {
     private List<String> equipmentOptions() {
         LinkedHashSet<String> options = new LinkedHashSet<String>(Arrays.asList(
                 "自重", "弹力带", "哑铃", "杠铃", "固定器械", "高位下拉器", "壶铃", "TRX 悬挂带"));
+        for (Exercise exercise : catalog.entries.values()) {
+            options.addAll(exercise.equipment());
+            options.addAll(exercise.requiredEquipment());
+        }
         for (Exercise exercise : datasetExercises) {
             options.addAll(exercise.equipment());
             options.addAll(exercise.requiredEquipment());
@@ -9322,8 +9407,7 @@ public final class MainActivity extends Activity {
         card.addView(actions);
         if (!aiConfigured()) {
             card.addView(space(6));
-            card.addView(text("需要先在设置里开启 AI 并填 Key；描述和照片会发送到 Google Gemini。"
-                    + "不想联网就用下方的预设，效果够用。", 11, Typeface.NORMAL, MUTED));
+            card.addView(text("可在 AI 设置里配置日常服务，描述和照片会发送给所选服务。", 11, Typeface.NORMAL, MUTED));
         }
         return card;
     }
@@ -9378,7 +9462,7 @@ public final class MainActivity extends Activity {
             return;
         }
         final AlertDialog busy = showBusy("AI 正在估算这一餐…");
-        geminiClient.generate(aiApiKey, aiModel,
+        generateAi(
                 mealEstimationPrompt() + "\n\n用户描述：" + described,
                 new GeminiClient.Callback() {
                     @Override
@@ -9406,7 +9490,7 @@ public final class MainActivity extends Activity {
         String prompt = mealEstimationPrompt() + "\n\n请识别照片里的餐食。"
                 + (extra.length() > 0 ? "用户补充：" + extra : "");
         final AlertDialog busy = showBusy("AI 正在看这张照片…");
-        geminiClient.generate(aiApiKey, aiModel, prompt, image.bytes, image.mimeType,
+        generateAi(prompt, image.bytes, image.mimeType,
                 new GeminiClient.Callback() {
                     @Override
                     public void onResult(String text) {
@@ -9594,7 +9678,7 @@ public final class MainActivity extends Activity {
                 .append("pagoda_grams 的类别只能用这些键：").append(pagodaKeyList()).append("；")
                 .append("一律填生重/干重（一碗熟米饭记 GRAIN 80，不是熟重 200），没有的类别就不要写。")
                 .append("配料写了用量就按用量算，没写就按一份家常菜的常见量估。");
-        geminiClient.generate(aiApiKey, aiModel, prompt.toString(), new GeminiClient.Callback() {
+        generateAi(prompt.toString(), new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
                 if (!applyNutritionEstimate(recipe, text)) {
@@ -10026,7 +10110,6 @@ public final class MainActivity extends Activity {
         currentTab = "training";
         clear();
         content.addView(title("设定周期目标", "按目标和可练天数生成 8 周计划"));
-        content.addView(reviewScopeButton(this::renderProgramSetup), fullButton());
 
         if (assessment != null) {
             LinearLayout summary = card();
@@ -10186,7 +10269,7 @@ public final class MainActivity extends Activity {
         renderTraining();
         Toast.makeText(this, "正在让 AI 挑动作…", Toast.LENGTH_SHORT).show();
         String prompt = buildProgramPrompt(target);
-        geminiClient.generate(aiApiKey, aiModel, prompt, new GeminiClient.Callback() {
+        generateAi(prompt, new GeminiClient.Callback() {
             @Override
             public void onResult(String text) {
                 if (generation != planGeneration || inSession || isDestroyed()) return;
@@ -10840,7 +10923,6 @@ public final class MainActivity extends Activity {
         card.addView(mediaStrip(item.exercise()));
         card.addView(space(8));
         card.addView(text((index + 1) + ". " + item.exercise().name(), 17, Typeface.BOLD, INK));
-        card.addView(text(reviewLabel(item.exercise()), 12, Typeface.BOLD, isReviewed(item.exercise()) ? GREEN : AMBER));
         card.addView(text(join(item.exercise().targetRegions()) + " · " + item.reason(),
                 12, Typeface.NORMAL, MUTED));
         card.addView(space(4));
@@ -11411,11 +11493,56 @@ public final class MainActivity extends Activity {
     }
 
     private void openMedia(Exercise exercise) {
-        if (hasEffectiveMedia(exercise)) {
+        if (hasClip(exercise)) {
+            showExerciseDetail(exercise);
+        } else if (hasEffectiveMedia(exercise)) {
             showMediaPlayer(exercise);
         } else {
             showExerciseDetail(exercise);
         }
+    }
+
+    private boolean hasClip(Exercise e) {
+        return isCurrent(e) && catalog.videos.containsKey(e.id());
+    }
+
+    private View clipView(Exercise e, boolean controls) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        android.widget.VideoView player = new android.widget.VideoView(this);
+        player.setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE);
+        player.setContentDescription(e.name() + " · 离线视频");
+        frame.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        box.addView(frame, new LinearLayout.LayoutParams(-1, controls ? dp(190) : -1));
+        Button pause = button("暂停视频", GREEN_SOFT, GREEN, v -> {
+            if (player.isPlaying()) { player.pause(); ((Button) v).setText("播放视频"); }
+            else { player.start(); ((Button) v).setText("暂停视频"); }
+        });
+        if (controls) {
+            if (catalog.pairs.contains(e.id())) {
+                box.addView(space(8));
+                box.addView(pair(pause, button("分步图", BG, GREEN, v -> {
+                    player.pause();
+                    pause.setText("播放视频");
+                    showMediaPlayer(e);
+                })));
+            } else box.addView(pause, fullButton());
+        }
+        player.setOnPreparedListener(mp -> { mp.setLooping(true); mp.setVolume(0, 0); });
+        player.setOnErrorListener((mp, what, extra) -> {
+            player.setVisibility(View.GONE);
+            frame.addView(mediaStrip(e, false), new FrameLayout.LayoutParams(-1, -1));
+            pause.setVisibility(View.GONE);
+            return true;
+        });
+        player.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View v) { player.start(); }
+            public void onViewDetachedFromWindow(View v) { player.stopPlayback(); }
+        });
+        player.setVideoURI(Uri.parse("android.resource://" + getPackageName() + "/" + catalog.videos.get(e.id())));
+        return box;
     }
 
     private void showMediaPlayer(final Exercise exercise) {
@@ -11660,7 +11787,6 @@ public final class MainActivity extends Activity {
                 else { animated.start(); pause.setText("暂停示范"); }
             });
             controls.addView(pause, fullButton());
-            controls.addView(text("阶段图会分步切换；可暂停查看姿势。", 12, Typeface.NORMAL, MUTED));
             return controls;
         }
         return frame;

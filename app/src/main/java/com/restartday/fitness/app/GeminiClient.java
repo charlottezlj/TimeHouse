@@ -177,6 +177,7 @@ final class GeminiClient {
 
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         try {
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("x-goog-api-key", apiKey.trim());
@@ -235,31 +236,19 @@ final class GeminiClient {
     }
 
     private String describeError(int code, String response, String model, boolean googleSearch) {
-        String detail = "";
-        try {
-            JSONObject error = new JSONObject(response).optJSONObject("error");
-            if (error != null) {
-                detail = error.optString("message", "");
-            }
-        } catch (Exception ignored) {
-            // Non-JSON error body; fall back to the raw status code.
-        }
-        if (detail.length() > 140) {
-            detail = detail.substring(0, 140);
-        }
-        if (code == 400 || code == 403) {
-            return "API Key 无效或无权限（" + code + "）" + (detail.length() > 0 ? "：" + detail : "");
+        if (code == 401 || code == 403) {
+            return "API Key 无效或无权限（" + code + "）";
         }
         if (code == 429) {
             if (googleSearch) {
                 return "Google Search 当前无可用额度，请检查或启用该 Key 所属项目的结算（429）";
             }
-            return "已达免费额度上限，请稍后再试（429）";
+            return "服务限流或额度不足，请稍后再试（429）";
         }
         if (code == 404) {
             return "模型不可用（404）：" + model + "。请改用 " + GeminiModelName.DEFAULT_MODEL;
         }
-        return "接口错误 " + code + (detail.length() > 0 ? "：" + detail : "");
+        return "接口错误 " + code;
     }
 
     private String readAll(InputStream is) throws Exception {

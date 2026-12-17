@@ -13,6 +13,7 @@ public final class SessionTimeModelTest {
         test.budgetSolvesForExerciseCount();
         test.calibrationMovesTowardsMeasuredDuration();
         test.holdExercisesAreDetectedAndConverted();
+        test.catalogDoseTakesPrecedence();
         System.out.println("SessionTimeModelTest: all tests passed");
     }
 
@@ -103,6 +104,18 @@ public final class SessionTimeModelTest {
         assertTrue(!ExerciseTempo.isHold(squat), "深蹲是计次动作");
         Exercise pushup = find("墙壁俯卧撑");
         assertTrue(!ExerciseTempo.isHold(pushup), "俯卧撑不能因为带「撑」字被误判成等长动作");
+    }
+
+    private void catalogDoseTakesPrecedence() {
+        Prescription reps = new Prescription(3, "8-12", "6", 75);
+        Exercise lifts = new Exercise.Builder("repdb_hanging-knee-raise", "悬垂举膝")
+                .prescriptions(reps, reps, reps).build();
+        assertTrue(!ExerciseTempo.isHold(lifts), "悬垂举膝按次数训练");
+        Prescription hold = Prescription.hold(2, 30, "5", 60, true);
+        Exercise stretch = new Exercise.Builder("workout_test", "髋部拉伸")
+                .prescriptions(hold, hold, hold).build();
+        Prescription timed = ExerciseTempo.effective(stretch, reps);
+        assertTrue(timed.kind() == Prescription.Kind.HOLD && timed.perSide(), "阶段处方保留计时和每侧标记");
     }
 
     private List<WorkoutItem> itemsWith(Prescription prescription, int count) {

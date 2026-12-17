@@ -1,0 +1,709 @@
+id	中文名	器械	必备支撑	动作要点	计量	每侧	自动编排
+90-90-hold	90/90坐姿保持	自重		坐姿转髋	秒	1	0
+90-90-switch	90/90转髋	自重		转髋	次	0	0
+ab-wheel-rollout	健腹轮前推	健腹轮		前推	次	0	0
+air-bike	风阻单车	风阻单车		单车	秒	0	0
+archer-pull-ups	弓箭手引体向上	单杠		引体	次	1	0
+archer-push-ups	弓箭手俯卧撑	自重		俯卧撑	次	1	0
+arnold-press	哑铃阿诺德推举	哑铃		阿诺德	次	0	0
+assisted-dips	辅助臂屈伸	固定器械		臂屈伸下沉	次	0	0
+assisted-pull-ups	辅助引体向上	固定器械		引体	次	0	0
+back-extension	罗马椅挺身	罗马椅		背伸	次	0	0
+back-lever	后水平	单杠		保持	秒	0	0
+balance-dome-crunch	半球卷腹	BOSU 球		卷腹	次	0	0
+balance-dome-glute-bridge	半球臀桥	BOSU 球		臀桥	次	0	0
+balance-dome-plank	半球平板支撑	BOSU 球		平板	秒	0	0
+balance-dome-push-up	半球俯卧撑	BOSU 球		俯卧撑	次	0	0
+balance-dome-single-leg-stand	半球单腿站立	BOSU 球		平衡	秒	1	0
+balance-dome-squat	半球深蹲	BOSU 球		负重深蹲	次	0	0
+balance-dome-squat-hold	半球静蹲	BOSU 球		下肢保持	秒	0	0
+balance-dome-stand	半球站立	BOSU 球		平衡	秒	0	0
+balance-dome-step-up	半球踏步	BOSU 球		登阶	次	1	0
+ball-leg-curl	健身球屈腿	瑜伽球		腿弯举	次	0	0
+ball-pike	健身球屈髋收腹	瑜伽球		屈髋	次	0	0
+band-assisted-pull-ups	弹力带辅助引体向上	弹力带	单杠	引体	次	0	0
+band-pull-apart	弹力带水平拉开	弹力带		水平拉开	次	0	1
+band-pull-through	弹力带胯下后拉	弹力带	稳固立柱	胯下后拉	次	0	0
+band-shoulder-external-rotation	弹力带肩外旋	弹力带	稳固立柱	肩外旋	次	1	1
+banded-adductor-stretch	弹力带内收肌拉伸	弹力带		拉伸	秒	1	0
+banded-ankle-stretch	弹力带踝部拉伸	弹力带		拉伸	秒	1	0
+banded-calf-stretch	弹力带小腿拉伸	弹力带		拉伸	秒	1	0
+banded-chest-stretch	弹力带胸部拉伸	弹力带		拉伸	秒	0	0
+banded-clamshell	弹力带蚌式开合	弹力带		蚌式	次	1	1
+banded-figure-4-stretch	弹力带仰卧四字拉伸	弹力带		拉伸	秒	1	0
+banded-fire-hydrant	弹力带跪姿髋外展	弹力带		跪姿外展	次	1	1
+banded-glute-bridge	弹力带臀桥	弹力带		臀桥	次	0	1
+banded-good-morning	弹力带早安式	弹力带		早安	次	0	0
+banded-hamstring-stretch	弹力带大腿后侧拉伸	弹力带		拉伸	秒	1	0
+banded-hip-thrust	弹力带臀推	弹力带	平板训练凳	臀推	次	0	0
+banded-it-band-stretch	弹力带髂胫束拉伸	弹力带		拉伸	秒	1	0
+banded-kneeling-hip-thrust	弹力带跪姿臀推	弹力带	稳固立柱	提髋	次	0	0
+banded-lat-stretch	弹力带背阔肌拉伸	弹力带		拉伸	秒	0	0
+banded-lateral-walk	弹力带侧走	弹力带		侧走	次	0	1
+banded-overhead-press	弹力带过顶推举	弹力带		肩推	次	0	1
+banded-pallof-press	弹力带抗旋转推	弹力带	稳固立柱	抗旋转推	次	1	1
+banded-push-up	弹力带俯卧撑	弹力带		俯卧撑	次	0	0
+banded-rear-delt-stretch	弹力带肩后束拉伸	弹力带		拉伸	秒	1	0
+banded-romanian-deadlift	弹力带罗马尼亚硬拉	弹力带		髋铰链	次	0	1
+banded-seated-hip-abduction	弹力带坐姿髋外展	弹力带	平板训练凳	坐姿外展	次	0	1
+banded-shoulder-stretch	弹力带肩部拉伸	弹力带		拉伸	秒	0	0
+banded-squat	弹力带深蹲	弹力带		蹲	次	0	1
+banded-standing-curl	弹力带站姿屈腿	弹力带		腿弯举	次	1	1
+banded-standing-hip-abduction	弹力带站姿髋外展	弹力带		外展	次	1	1
+banded-standing-hip-adduction	弹力带站姿髋内收	弹力带	稳固立柱	内收	次	1	1
+banded-standing-row	弹力带站姿划船	弹力带	稳固立柱	弹力带划船	次	0	1
+banded-sumo-walk	弹力带相扑走	弹力带		侧走	次	0	0
+banded-terminal-knee-extension	弹力带终末伸膝	弹力带	稳固立柱	伸膝	次	1	0
+banded-triceps-stretch	弹力带肱三头肌拉伸	弹力带	稳固立柱	拉伸	秒	1	0
+barbell-ab-rollout	杠铃跪姿前推	杠铃		前推	次	0	0
+barbell-box-squat	杠铃箱式深蹲	杠铃	深蹲架/稳固踏台	箱式蹲	次	0	0
+barbell-bulgarian-split-squat	杠铃保加利亚分腿蹲	杠铃	平板训练凳	分腿蹲	次	1	0
+barbell-calf-raise	杠铃提踵	杠铃		提踵	次	0	0
+barbell-curl	杠铃弯举	杠铃		弯举	次	0	1
+barbell-front-raise	杠铃前平举	杠铃		前平举	次	0	1
+barbell-glute-bridge	杠铃臀桥	杠铃		臀桥	次	0	1
+barbell-isometric-squat-hold	杠铃静蹲	杠铃	深蹲架	下肢保持	秒	0	0
+barbell-lunge	杠铃弓步蹲	杠铃	深蹲架	弓步	次	1	0
+barbell-overhead-extension	杠铃过顶臂屈伸	杠铃		臂屈伸	次	0	0
+barbell-preacher-curl	杠铃牧师凳弯举	杠铃	牧师凳	弯举	次	0	0
+barbell-pullover	杠铃仰卧拉起	杠铃	平板训练凳	仰卧拉起	次	0	0
+barbell-rear-delt-row	杠铃后束划船	杠铃		后束划船	次	0	0
+barbell-reverse-lunge	杠铃反向弓步蹲	杠铃	深蹲架	后撤弓步	次	1	0
+barbell-row	杠铃俯身划船	杠铃		俯身划船	次	0	1
+barbell-wrist-curl	杠铃腕弯举	杠铃	平板训练凳	腕弯举	次	0	0
+barbell-zercher-hold	泽奇杠铃静抱	杠铃		保持	秒	0	0
+barbell-zercher-squat-hold	泽奇杠铃静蹲	杠铃	深蹲架	保持	秒	0	0
+battle-rope-double-slam	战绳双臂下砸	战绳		战绳	秒	0	0
+battle-ropes	战绳交替波浪	战绳		战绳	秒	0	0
+bear-crawl	熊爬	自重		熊爬	秒	0	0
+bear-plank-hold	熊式支撑	自重		平板	秒	0	0
+behind-the-back-barbell-shrug	背后杠铃耸肩	杠铃		耸肩	次	0	0
+behind-the-neck-lat-pulldown	颈后高位下拉	高位下拉器		颈后拉	次	0	0
+behind-the-neck-press	杠铃颈后推举	杠铃		肩推	次	0	0
+behind-the-neck-pull-ups	颈后引体向上	单杠		颈后拉	次	0	0
+bench-adductor-stretch	凳上内收肌拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-ankle-stretch	凳上踝部拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-bulgarian-split-stretch	凳上后脚抬高拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-calf-stretch	凳上小腿拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-chest-stretch	凳上胸部拉伸	自重	平板训练凳	拉伸	秒	0	0
+bench-childs-pose	扶凳婴儿式	自重	平板训练凳	拉伸	秒	0	0
+bench-couch-stretch	凳上大腿前侧拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-decline-plank-hold	脚垫高平板支撑	自重	平板训练凳	平板	秒	0	0
+bench-dips	凳上反向臂屈伸	自重	平板训练凳	臂屈伸下沉	次	0	0
+bench-figure-4-glute-stretch	凳上四字臀肌拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-hamstring-stretch	凳上大腿后侧拉伸	自重	平板训练凳	拉伸	秒	1	0
+bench-hollow-hold	凳上中空保持	自重	平板训练凳	保持	秒	0	0
+bench-lat-stretch	扶凳背阔肌拉伸	自重	平板训练凳	拉伸	秒	0	0
+bench-leg-pull-in	坐凳屈膝收腹	自重	平板训练凳	收腹	次	0	0
+bench-press	杠铃卧推	杠铃	平板训练凳	卧推	次	0	0
+bench-pull	杠铃俯卧划船	杠铃	平板训练凳	划船	次	0	0
+bent-arm-barbell-pullover	杠铃屈臂仰卧拉起	杠铃	平板训练凳	仰卧拉起	次	0	0
+bent-arm-ez-bar-pullover	曲杠屈臂仰卧拉起	EZ 杠	平板训练凳	仰卧拉起	次	0	0
+bent-knee-copenhagen-raises	屈膝哥本哈根侧桥起落	自重	平板训练凳	侧桥起落	次	1	0
+bent-over-db-row	哑铃俯身划船	哑铃		俯身划船	次	0	1
+bent-over-ez-bar-row	曲杠俯身划船	EZ 杠		俯身划船	次	0	0
+bicep-curl	哑铃弯举	哑铃		弯举	次	0	1
+bicycle-crunch	自行车卷腹	自重		交叉卷腹	次	1	1
+bird-dog	鸟狗式	自重		鸟狗	次	1	1
+bird-dog-hold	鸟狗式保持	自重		鸟狗	秒	1	1
+boat-pose	船式	自重		保持	秒	0	0
+bodyweight-calf-raise	徒手提踵	自重		提踵	次	0	1
+bodyweight-good-morning	徒手早安式	自重		髋铰链	次	0	1
+bodyweight-lateral-raise	徒手侧平举	自重		侧平举	次	0	1
+bodyweight-overhead-press	徒手过顶推举	自重		肩推	次	0	1
+bodyweight-reverse-lunge	徒手反向弓步蹲	自重		后撤弓步	次	1	1
+bodyweight-squat	徒手深蹲	自重		蹲	次	0	1
+bow-pose	弓式	自重		保持	秒	0	0
+box-jump	跳箱	跳箱		跳跃	次	0	0
+box-squat	徒手箱式深蹲	自重	稳固踏台	箱式蹲	次	0	1
+bulgarian-split-squat	徒手保加利亚分腿蹲	自重	平板训练凳	分腿蹲	次	1	1
+burpees	波比跳	自重		波比	秒	0	0
+butterfly-stretch	蝴蝶式拉伸	自重		拉伸	秒	0	0
+cable-bent-over-row	绳索俯身划船	固定器械		俯身划船	次	0	1
+cable-chest-press	绳索推胸	固定器械		推胸	次	0	1
+cable-crunch	绳索卷腹	固定器械		卷腹	次	0	0
+cable-curl	绳索弯举	固定器械		弯举	次	0	1
+cable-external-rotation	绳索肩外旋	固定器械		肩外旋	次	1	1
+cable-fly	绳索夹胸	固定器械		飞鸟	次	0	1
+cable-front-raise	绳索前平举	固定器械		前平举	次	1	1
+cable-hammer-curl	绳索锤式弯举	固定器械		弯举	次	0	1
+cable-kickback	绳索后踢腿	固定器械		后踢腿	次	1	1
+cable-lateral-raise	绳索侧平举	固定器械		侧平举	次	1	1
+cable-overhead-tricep-extension	绳索过顶臂屈伸	固定器械		臂屈伸	次	0	0
+cable-pallof-press	绳索抗旋转推	固定器械		抗旋转推	次	1	1
+cable-pull-through	绳索胯下后拉	固定器械		胯下后拉	次	0	0
+cable-reverse-fly	绳索反向飞鸟	固定器械		反飞鸟	次	0	1
+cable-tricep-kickback	绳索俯身臂屈伸	固定器械		俯身臂屈伸	次	1	0
+cable-upright-row	绳索直立划船	固定器械		直立划船	次	0	0
+cable-wrist-curl	绳索腕弯举	固定器械	平板训练凳	腕弯举	次	0	0
+calf-raise-hold	提踵保持	自重		下肢保持	秒	0	0
+camel-pose	骆驼式	自重		拉伸	秒	0	0
+captains-chair-knee-raise	双杠支撑举膝	支撑举腿架		举腿	次	0	0
+captains-chair-leg-raise	双杠支撑举腿	支撑举腿架		举腿	次	0	0
+cat-cow	猫牛式	自重		猫牛	次	0	0
+cat-stretch	猫式拉伸	自重		拉伸	秒	0	0
+chair-pose	幻椅式	自重		保持	秒	0	0
+cheat-curl	借力弯举	杠铃		弯举	次	0	0
+chest-press-machine	器械推胸	固定器械		推胸	次	0	1
+chest-supported-db-row	上斜凳哑铃划船	哑铃	上斜训练凳	划船	次	0	1
+chest-supported-dumbbell-shrug	上斜凳哑铃耸肩	哑铃	上斜训练凳	耸肩	次	0	0
+chest-supported-kettlebell-row	上斜凳壶铃划船	壶铃	上斜训练凳	划船	次	0	0
+chest-supported-machine-row	胸托器械划船	固定器械		划船	次	0	1
+chest-supported-smith-machine-row	胸托史密斯划船	史密斯机	上斜训练凳	划船	次	0	0
+childs-pose	婴儿式	自重		婴儿	秒	0	0
+chin-tuck-hold	收下巴保持	自重		保持	秒	0	0
+chin-ups	反握引体向上	单杠		引体	次	0	0
+clamshells	蚌式开合	自重		蚌式	次	1	1
+clamshells-hold	蚌式保持	自重		下肢保持	秒	1	0
+clap-push-ups	击掌俯卧撑	自重		爆发推	次	0	0
+clean	杠铃翻举	杠铃		翻举	次	0	0
+clean-and-jerk	挺举	杠铃		挺举	次	0	0
+close-grip-barbell-curl	窄握杠铃弯举	杠铃		弯举	次	0	0
+close-grip-bench-press	窄握杠铃卧推	杠铃	平板训练凳	卧推	次	0	0
+close-grip-db-bench-press	窄握哑铃卧推	哑铃	平板训练凳	卧推	次	0	1
+close-grip-ez-bar-bench-press	窄握曲杠卧推	EZ 杠	平板训练凳	卧推	次	0	0
+close-grip-ez-bar-curl	窄握曲杠弯举	EZ 杠		弯举	次	0	0
+close-grip-incline-bench	窄握上斜杠铃卧推	杠铃	上斜训练凳	卧推	次	0	0
+close-grip-lat-pulldown	窄握高位下拉	高位下拉器		下拉	次	0	1
+close-grip-pull-ups	窄握引体向上	单杠		引体	次	0	0
+close-grip-push-ups	窄距俯卧撑	自重		俯卧撑	次	0	1
+close-stance-leg-press	窄距腿举	固定器械		腿举	次	0	0
+cobra-stretch	眼镜蛇式	自重		拉伸	秒	0	0
+cocoons	仰卧抱膝卷腹	自重		收腹	次	0	0
+commando-pull-up	交错握引体向上	单杠		引体	次	1	0
+concentration-curl	哑铃集中弯举	哑铃	平板训练凳	弯举	次	1	1
+copenhagen-plank	哥本哈根侧桥	自重	平板训练凳	侧桥	秒	1	0
+copenhagen-plank-raises	哥本哈根侧桥起落	自重	平板训练凳	侧桥起落	次	1	0
+cossack-squat	哥萨克深蹲	自重		侧弓步	次	1	0
+cow-face-pose	牛面式	自重		拉伸	秒	1	0
+crab-dips	蟹式臂屈伸	自重		臂屈伸下沉	次	0	0
+crescent-lunge	新月式	自重		保持	秒	1	0
+cross-body-crunch	交叉卷腹	自重		交叉卷腹	次	1	0
+cross-body-hammer-curl	哑铃交叉锤式弯举	哑铃		弯举	次	0	1
+cross-body-shoulder-stretch	横臂肩部拉伸	自重		拉伸	秒	1	0
+crow-pose	乌鸦式	自重		保持	秒	0	0
+crunches	卷腹	自重		卷腹	次	0	1
+cycling	骑行	动感单车		单车	秒	0	0
+dancer-pose	舞王式	自重		保持	秒	1	0
+db-bench-press	哑铃卧推	哑铃	平板训练凳	卧推	次	0	1
+db-fly	哑铃飞鸟	哑铃	平板训练凳	飞鸟	次	0	1
+db-goblet-squat	哑铃杯式深蹲	哑铃		杯式蹲	次	0	1
+db-kickstand-deadlift	单哑铃支点硬拉	哑铃		支点硬拉	次	1	0
+db-lunge	哑铃弓步蹲	哑铃		弓步	次	1	1
+db-overhead-carry	单臂哑铃过顶行走	哑铃		行走	秒	1	0
+db-preacher-curl	哑铃牧师凳弯举	哑铃	牧师凳	弯举	次	0	0
+db-pullover	哑铃仰卧拉起	哑铃	平板训练凳	仰卧拉起	次	0	0
+db-reverse-curl	哑铃反握弯举	哑铃		弯举	次	0	1
+db-reverse-wrist-curl	哑铃反向腕弯举	哑铃	平板训练凳	腕弯举	次	0	0
+db-shrug	哑铃耸肩	哑铃		耸肩	次	0	1
+db-skull-crusher	哑铃仰卧碎颅式	哑铃	平板训练凳	臂屈伸	次	0	0
+db-somersault-squat	哑铃翻滚深蹲	哑铃		蹲	次	1	0
+db-squat	哑铃深蹲	哑铃		蹲	次	0	1
+db-step-up-to-balance	哑铃登阶提膝平衡	哑铃	稳固踏台	登阶	次	1	1
+db-sumo-squat	哑铃相扑深蹲	哑铃		杯式蹲	次	0	1
+db-svend-press	双哑铃夹胸前推	哑铃		夹胸推	次	0	0
+dead-bug	死虫式	自重		死虫	次	1	1
+dead-bug-hold	死虫式保持	自重		死虫	秒	1	1
+dead-hang	单杠悬垂	单杠		悬垂	秒	0	0
+deadlift	杠铃硬拉	杠铃		杠铃硬拉	次	0	0
+decline-bench-press	下斜哑铃卧推	哑铃	带勾脚的下斜训练凳	卧推	次	0	0
+decline-bench-press-barbell	下斜杠铃卧推	杠铃	带勾脚的下斜训练凳	卧推	次	0	0
+decline-bench-press-ez-bar	下斜曲杠卧推	EZ 杠	带勾脚的下斜训练凳	卧推	次	0	0
+decline-crunch	下斜卷腹	自重	带勾脚的下斜训练凳	卷腹	次	0	0
+decline-db-fly	下斜哑铃飞鸟	哑铃	带勾脚的下斜训练凳	飞鸟	次	0	0
+decline-push-up	下斜俯卧撑	自重	平板训练凳	俯卧撑	次	0	0
+deep-squat-hold	深蹲底部保持	自重		保持	秒	0	0
+deficit-deadlift	垫高杠铃硬拉	杠铃	稳固踏台	杠铃硬拉	次	0	0
+deficit-push-ups	加深俯卧撑	俯卧撑架		窄距撑	次	0	0
+diamond-push-ups	钻石俯卧撑	自重		窄距撑	次	0	1
+dips	双杠臂屈伸	双杠		臂屈伸下沉	次	0	0
+dolphin-pose	海豚式	自重		保持	秒	0	0
+donkey-calf-raise	撑地驴式提踵	自重		撑地提踵	次	0	0
+doorway-chest-stretch	门框胸肌拉伸	自重	门框	拉伸	秒	0	0
+double-db-kickstand-deadlift	双哑铃支点硬拉	哑铃		支点硬拉	次	1	0
+double-db-overhead-carry	双哑铃过顶行走	哑铃		行走	秒	0	0
+double-kettlebell-bicep-curl	双壶铃弯举	壶铃		弯举	次	0	0
+double-kettlebell-clean	双壶铃翻举	壶铃		翻举	次	0	0
+double-kettlebell-clean-and-press	双壶铃翻举推举	壶铃		挺举	次	0	0
+double-kettlebell-dead-clean	双壶铃地面翻举	壶铃		翻举	次	0	0
+double-kettlebell-dead-split-snatch	双壶铃地面分腿抓举	壶铃		抓举	次	0	0
+double-kettlebell-jerk	双壶铃挺举	壶铃		挺举	次	0	0
+double-kettlebell-overhead-carry	双壶铃过顶行走	壶铃		行走	秒	0	0
+double-kettlebell-overhead-press	双壶铃过顶推举	壶铃		肩推	次	0	1
+double-kettlebell-push-press	双壶铃借力推举	壶铃		借力推举	次	0	0
+double-kettlebell-rear-delt-row	双壶铃后束划船	壶铃		后束划船	次	0	0
+double-kettlebell-row	双壶铃俯身划船	壶铃		俯身划船	次	0	1
+double-kettlebell-split-jerk	双壶铃分腿挺举	壶铃		挺举	次	0	0
+double-kettlebell-swing-snatch	双壶铃摆动抓举	壶铃		抓举	次	0	0
+downward-dog	下犬式	自重		下犬	秒	0	0
+downward-dog-knee-tuck	下犬式收膝	自重		收膝	次	1	0
+downward-dog-pedal	下犬式交替踩踏	自重		下犬转换	次	0	0
+downward-dog-to-knee-drive	下犬式提膝	自重		收膝	次	1	0
+downward-dog-to-low-lunge	下犬式转低弓步	自重		下犬转换	次	1	0
+downward-dog-to-plank	下犬式转平板	自重		下犬转换	次	0	0
+downward-dog-to-upward-dog	下犬式转上犬式	自重		下犬转换	次	0	0
+drag-curl	杠铃拖曳弯举	杠铃		弯举	次	0	0
+dragon-flag	龙旗	自重	平板训练凳	龙旗	次	0	0
+dumbbell-bench-pull	哑铃俯卧划船	哑铃	平板训练凳	划船	次	0	0
+dumbbell-calf-raise	哑铃提踵	哑铃		提踵	次	0	1
+dumbbell-clean-and-press	哑铃翻举推举	哑铃		挺举	次	0	0
+dumbbell-curl-and-press	哑铃弯举推举	哑铃		弯举推	次	0	0
+dumbbell-deadlift	哑铃硬拉	哑铃		硬拉	次	0	1
+dumbbell-face-pull	哑铃面拉	哑铃		面拉	次	0	0
+dumbbell-farmers-walk	哑铃农夫行走	哑铃		行走	秒	0	1
+dumbbell-floor-press	哑铃地板卧推	哑铃		卧推	次	0	1
+dumbbell-front-raise	哑铃前平举	哑铃		前平举	次	0	1
+dumbbell-front-squat	哑铃前蹲	哑铃		杯式蹲	次	0	1
+dumbbell-hip-thrust	哑铃臀推	哑铃	平板训练凳	臀推	次	0	1
+dumbbell-pistol-squat	哑铃手枪蹲	哑铃		单腿蹲	次	1	0
+dumbbell-push-press	哑铃借力推举	哑铃		借力推举	次	0	0
+dumbbell-reverse-fly	哑铃俯身反向飞鸟	哑铃		反飞鸟	次	0	1
+dumbbell-romanian-deadlift	哑铃罗马尼亚硬拉	哑铃		髋铰链	次	0	1
+dumbbell-shoulder-press	哑铃肩上推举	哑铃		肩推	次	0	1
+dumbbell-side-bend	哑铃体侧屈	哑铃		侧屈	次	1	0
+dumbbell-snatch	哑铃抓举	哑铃		抓举	次	1	0
+dumbbell-split-squat	哑铃分腿蹲	哑铃		分腿蹲	次	1	1
+dumbbell-tricep-extension	双哑铃过顶臂屈伸	哑铃		臂屈伸	次	0	1
+dumbbell-upright-row	哑铃直立划船	哑铃		直立划船	次	0	0
+dumbbell-windmill	哑铃风车	哑铃		风车	次	1	0
+dumbbell-wrist-curl	哑铃腕弯举	哑铃	平板训练凳	腕弯举	次	1	0
+eagle-pose	鹰式	自重		保持	秒	1	0
+easy-pose	简易坐	自重		拉伸	秒	0	0
+elliptical-trainer	椭圆机	椭圆机		踏步	秒	0	0
+extended-side-angle	侧角伸展式	自重		保持	秒	1	0
+ez-bar-bench-press	曲杠卧推	EZ 杠	平板训练凳	卧推	次	0	0
+ez-bar-curl	曲杠弯举	EZ 杠		弯举	次	0	1
+ez-bar-front-raise	曲杠前平举	EZ 杠		前平举	次	0	0
+ez-bar-lying-tricep-extension	曲杠仰卧臂屈伸	EZ 杠	平板训练凳	臂屈伸	次	0	0
+ez-bar-overhead-extension	曲杠过顶臂屈伸	EZ 杠		臂屈伸	次	0	0
+ez-bar-pullover	曲杠仰卧拉起	EZ 杠	平板训练凳	仰卧拉起	次	0	0
+ez-bar-reverse-curl	曲杠反握弯举	EZ 杠		弯举	次	0	0
+ez-bar-reverse-grip-row	曲杠反握划船	EZ 杠		俯身划船	次	0	0
+ez-bar-romanian-deadlift	曲杠罗马尼亚硬拉	EZ 杠		髋铰链	次	0	0
+ez-bar-shrug	曲杠耸肩	EZ 杠		耸肩	次	0	0
+ez-bar-spider-curl	曲杠蜘蛛弯举	EZ 杠	上斜训练凳	弯举	次	0	0
+ez-bar-upright-row	曲杠直立划船	EZ 杠		直立划船	次	0	0
+ez-bar-wrist-curl	曲杠腕弯举	EZ 杠	平板训练凳	腕弯举	次	0	0
+face-pull	绳索面拉	固定器械		面拉	次	0	1
+fire-hydrant	跪姿髋外展	自重		跪姿外展	次	1	1
+fish-pose	鱼式	自重		拉伸	秒	0	0
+flexed-arm-hang	屈臂悬垂	单杠		悬垂	秒	0	0
+floor-ez-bar-press	曲杠地板卧推	EZ 杠		卧推	次	0	0
+floor-kettlebell-pullover	壶铃地板仰卧拉起	壶铃		仰卧拉起	次	0	0
+floor-press	杠铃地板卧推	杠铃	深蹲架	卧推	次	0	0
+flutter-kicks	仰卧上下打腿	自重		打腿	次	0	0
+frog-stretch	青蛙式拉伸	自重		拉伸	秒	0	0
+front-lever	前水平	单杠		保持	秒	0	0
+front-squat	杠铃前蹲	杠铃	深蹲架	负重深蹲	次	0	0
+garland-pose	花环式	自重		拉伸	秒	0	0
+glute-bridge	臀桥	自重		臀桥	次	0	1
+glute-bridge-hold	臀桥保持	自重		下肢保持	秒	0	0
+glute-kickback	跪姿后踢腿	自重		后踢腿	次	1	1
+glute-kickback-hold	跪姿后踢腿保持	自重		下肢保持	秒	1	0
+goblet-squat	壶铃杯式深蹲	壶铃		杯式蹲	次	0	1
+good-morning	杠铃早安式	杠铃	深蹲架	早安	次	0	0
+hack-squat	哈克深蹲	固定器械		负重深蹲	次	0	0
+hack-squat-calf-raise	哈克机提踵	固定器械		提踵	次	0	0
+half-kneeling-hip-flexor-rock	半跪髋屈肌前后移动	自重		弓步伸展	次	1	0
+half-moon-pose	半月式	自重		保持	秒	1	0
+hammer-curl	哑铃锤式弯举	哑铃		弯举	次	0	1
+handstand-hold	倒立保持	自重		保持	秒	0	0
+handstand-push-ups	倒立俯卧撑	自重		倒置推	次	0	0
+hang-clean	杠铃悬垂翻举	杠铃		翻举	次	0	0
+hang-power-clean	杠铃悬垂高翻	杠铃		翻举	次	0	0
+hang-snatch	杠铃悬垂抓举	杠铃		抓举	次	0	0
+hanging-knee-raise	悬垂举膝	单杠		举腿	次	0	0
+hanging-l-sit	悬垂L形保持	单杠		悬垂	秒	0	0
+hanging-leg-raise	悬垂举腿	单杠		举腿	次	0	0
+hanging-pike	悬垂屈体	单杠		举腿	次	0	0
+hanging-tuck-hold	悬垂收膝保持	单杠		悬垂	秒	0	0
+happy-baby	快乐婴儿式	自重		拉伸	秒	0	0
+head-to-knee-pose	头碰膝式	自重		拉伸	秒	1	0
+heel-elevated-squat	垫高脚跟深蹲	杠铃/哑铃	稳固踏台	负重深蹲	次	0	0
+heel-flicks	后踢腿跑	自重		步伐	秒	0	1
+heel-to-toe-walk	脚跟接脚尖行走	自重		走跑	秒	0	0
+heel-touches	仰卧左右触踝	自重		触踝	次	0	0
+hero-pose	英雄坐	自重		拉伸	秒	0	0
+hex-bar-deadlift	六角杠硬拉	六角杠		杠铃硬拉	次	0	0
+high-foot-leg-press	高脚位腿举	固定器械		腿举	次	0	0
+high-knees	高抬腿	自重		步伐	秒	0	1
+high-plank	直臂平板支撑	自重		平板	秒	0	1
+hip-abduction	器械髋外展	固定器械		坐姿外展	次	0	1
+hip-adduction	器械髋内收	固定器械		坐姿内收	次	0	1
+hip-thrust	杠铃臀推	杠铃	平板训练凳	臀推	次	0	1
+hollow-body-hold	中空保持	自重		保持	秒	0	0
+horizontal-leg-press	水平腿举	固定器械		腿举	次	0	1
+human-flag	人体旗帜	竖杆		保持	秒	0	0
+hyperextension-hold-bench	罗马椅挺身保持	罗马椅		保持	秒	0	0
+inchworm	毛毛虫爬行	自重		爬行	次	0	0
+incline-bench-ez-bar-press	上斜曲杠卧推	自重	上斜训练凳	卧推	次	0	0
+incline-bench-press	上斜杠铃卧推	自重	上斜训练凳	卧推	次	0	0
+incline-db-curl	上斜哑铃弯举	哑铃	上斜训练凳	弯举	次	0	1
+incline-db-press	上斜哑铃卧推	哑铃	上斜训练凳	卧推	次	0	1
+incline-dumbbell-fly	上斜哑铃飞鸟	哑铃	上斜训练凳	飞鸟	次	0	1
+incline-hammer-curl	上斜锤式弯举	哑铃	上斜训练凳	弯举	次	0	1
+incline-plank-hold	上斜平板支撑	自重	平板训练凳	平板	秒	0	1
+incline-push-ups	上斜俯卧撑	自重	平板训练凳	俯卧撑	次	0	1
+incline-treadmill-walk	跑步机爬坡走	跑步机		走跑	秒	0	0
+inverted-row	反向划船	低位横杠		悬挂划船	次	0	1
+isometric-neck-side	颈侧等长对抗	自重		保持	秒	1	0
+isometric-split-squat	分腿静蹲	自重		下肢保持	秒	1	0
+jackknife-sit-up	两头起	自重		收腹	次	0	0
+jefferson-curl	哑铃杰斐逊卷曲	哑铃		前屈转换	次	0	0
+jump-rope	跳绳	跳绳		跳绳	秒	0	0
+jump-squat	深蹲跳	自重		跳跃	次	0	0
+jumping-jacks	开合跳	自重		开合跳	秒	0	1
+kb-step-up-to-balance	壶铃登阶提膝平衡	壶铃	稳固踏台	登阶	次	1	0
+kettlebell-bottoms-up-hold	壶铃倒置保持	壶铃		保持	秒	1	0
+kettlebell-bulgarian-split-squat	壶铃保加利亚分腿蹲	壶铃	平板训练凳	分腿蹲	次	1	0
+kettlebell-close-grip-floor-press	壶铃窄距地板卧推	壶铃		卧推	次	0	0
+kettlebell-concentration-curl	壶铃集中弯举	壶铃	平板训练凳	弯举	次	1	0
+kettlebell-curl	壶铃弯举	壶铃		弯举	次	0	1
+kettlebell-curl-iso-hold	壶铃弯举保持	壶铃		保持	秒	0	0
+kettlebell-deadlift	壶铃硬拉	壶铃		硬拉	次	0	1
+kettlebell-farmers-walk	壶铃农夫行走	壶铃		行走	秒	0	1
+kettlebell-floor-press	壶铃地板卧推	壶铃		卧推	次	0	1
+kettlebell-goblet-lunge	壶铃杯式弓步	壶铃		弓步	次	1	1
+kettlebell-halo	壶铃绕头	壶铃		绕头	次	0	0
+kettlebell-hammer-curl	壶铃锤式弯举	壶铃		弯举	次	0	1
+kettlebell-hip-thrust	壶铃臀推	壶铃	平板训练凳	臀推	次	0	0
+kettlebell-kickstand-deadlift	壶铃支点硬拉	壶铃		支点硬拉	次	1	0
+kettlebell-lunge-press	壶铃弓步推举	壶铃		复合弓步	次	1	0
+kettlebell-offset-reverse-lunge-and-press	壶铃单侧反向弓步推举	壶铃		复合弓步	次	1	0
+kettlebell-overhead-carry	壶铃过顶行走	壶铃		行走	秒	1	0
+kettlebell-overhead-hold	壶铃过顶保持	壶铃		保持	秒	1	0
+kettlebell-overhead-tricep-extension	壶铃过顶臂屈伸	壶铃		臂屈伸	次	0	0
+kettlebell-pistol-squat	壶铃手枪蹲	壶铃		单腿蹲	次	1	0
+kettlebell-pullover	壶铃仰卧拉起	壶铃	平板训练凳	仰卧拉起	次	0	0
+kettlebell-rack-hold	壶铃架式保持	壶铃		保持	秒	1	0
+kettlebell-reverse-lunge	壶铃反向弓步	壶铃		后撤弓步	次	1	1
+kettlebell-reverse-wrist-curl	壶铃反向腕弯举	壶铃	平板训练凳	腕弯举	次	0	0
+kettlebell-rotational-lunge	壶铃转体弓步	壶铃		复合弓步	次	1	0
+kettlebell-russian-twist	壶铃俄罗斯转体	壶铃		转体	次	0	0
+kettlebell-shrug	壶铃耸肩	壶铃		耸肩	次	0	0
+kettlebell-single-leg-deadlift	壶铃单腿硬拉	壶铃		单腿硬拉	次	1	0
+kettlebell-skull-crusher	壶铃仰卧臂屈伸	壶铃		臂屈伸	次	0	0
+kettlebell-squat	壶铃深蹲	壶铃		杯式蹲	次	0	1
+kettlebell-sumo-deadlift	壶铃相扑硬拉	壶铃		硬拉	次	0	0
+kettlebell-sumo-high-pull	壶铃相扑高拉	壶铃		直立划船	次	0	0
+kettlebell-svend-press	壶铃夹胸前推	壶铃		夹胸推	次	0	0
+kettlebell-swing	壶铃摆动	壶铃		摆动	次	0	0
+kettlebell-swing-clean	壶铃摆动翻举	壶铃		翻举	次	1	0
+kettlebell-tibialis-raise	壶铃勾脚	壶铃	平板训练凳	勾脚	次	1	0
+kettlebell-turkish-get-ups	壶铃土耳其起立	壶铃		起立	次	0	0
+kettlebell-windmills	壶铃风车	壶铃		风车	次	1	0
+kettlebell-wrist-curl	壶铃腕弯举	壶铃	平板训练凳	腕弯举	次	0	0
+knee-push-ups	跪姿俯卧撑	自重		俯卧撑	次	0	1
+knee-to-chest-stretch	抱膝拉伸	自重		拉伸	秒	1	0
+kneeling-cable-row	跪姿绳索划船	固定器械		划船	次	0	1
+kneeling-hip-flexor-stretch	跪姿髋屈肌拉伸	自重		拉伸	秒	1	0
+kneeling-wrist-stretch	跪姿手腕拉伸	自重		拉伸	秒	0	0
+l-sit	L形支撑	自重		保持	秒	0	0
+landmine-press	地雷杆推举	地雷杆		地雷杆	次	1	0
+landmine-single-arm-overhead-hold	地雷杆单臂过顶保持	地雷杆		保持	秒	1	0
+lat-pulldown	高位下拉	高位下拉器		下拉	次	0	1
+lateral-leg-swing	侧向摆腿	自重		摆腿	次	1	0
+lateral-raise	哑铃侧平举	哑铃		侧平举	次	0	1
+lean-back-90-90-hold	后倾90/90坐姿保持	自重		坐姿转髋	秒	1	0
+leg-curl	俯卧腿弯举	固定器械		腿弯举	次	0	1
+leg-extension	坐姿腿屈伸	固定器械		腿屈伸	次	0	1
+leg-press	腿举	固定器械		腿举	次	0	1
+leg-swing-front-to-back	前后摆腿	自重		摆腿	次	1	0
+legs-up-the-wall	靠墙抬腿	自重	墙面	拉伸	秒	0	0
+lizard-stretch	蜥蜴式拉伸	自重		拉伸	秒	1	0
+locust-pose	蝗虫式	自重		保持	秒	0	0
+low-lunge	低弓步	自重		拉伸	秒	1	0
+low-lunge-to-half-split	低弓步转半神猴式	自重		弓步伸展	次	1	0
+lunge	徒手弓步蹲	自重		弓步	次	1	1
+lying-leg-raise	仰卧举腿	自重		收腹	次	0	1
+lying-quad-stretch	侧卧大腿前侧拉伸	自重		拉伸	秒	1	0
+lying-tricep-extension	哑铃仰卧臂屈伸	哑铃	平板训练凳	臂屈伸	次	0	0
+machine-back-extension	器械背伸	固定器械		背伸	次	0	0
+machine-bicep-curl	器械弯举	固定器械		弯举	次	0	1
+machine-calf-raise	器械提踵	固定器械		提踵	次	0	1
+machine-chest-fly	蝴蝶机飞鸟	固定器械		飞鸟	次	0	1
+machine-preacher-curl	器械牧师弯举	固定器械		弯举	次	0	1
+machine-reverse-fly	器械反向飞鸟	固定器械		反飞鸟	次	0	1
+machine-seated-crunch	器械坐姿卷腹	固定器械		卷腹	次	0	0
+machine-shoulder-press	器械肩推	固定器械		肩推	次	0	1
+machine-triceps-extension	器械臂屈伸	固定器械		下压	次	0	0
+medicine-ball-side-throw	药球侧抛	药球		药球	次	1	0
+medicine-ball-slam	药球下砸	药球		药球	次	0	0
+mountain-climbers	登山跑	自重		登山	秒	0	1
+mountain-pose	山式	自重		拉伸	秒	0	0
+muscle-snatch	杠铃力量抓举	杠铃		抓举	次	0	0
+muscle-ups	双力臂	单杠		双力臂	次	0	0
+neck-side-stretch	颈侧拉伸	自重		拉伸	秒	1	0
+negative-pull-ups	离心引体向上	单杠		离心引体	次	0	0
+neutral-grip-pull-ups	对握引体向上	中立握引体架		引体	次	0	0
+nordic-hamstring-curl	北欧腿弯举	自重	固定锚点	北欧	次	0	0
+ohp	杠铃站姿推举	杠铃		肩推	次	0	0
+one-arm-dumbbell-preacher-curl	单臂哑铃牧师凳弯举	哑铃	牧师凳	弯举	次	1	0
+one-arm-dumbbell-push-press	单臂哑铃借力推举	哑铃		借力推举	次	1	0
+one-arm-dumbbell-shoulder-press	单臂哑铃肩推	哑铃		肩推	次	1	1
+one-arm-dumbbell-swing	单臂哑铃摆动	哑铃		摆动	次	1	0
+one-arm-kettlebell-bicep-curl	单臂壶铃弯举	壶铃		弯举	次	1	0
+one-arm-kettlebell-bottoms-up-press	单臂壶铃倒置推举	壶铃		肩推	次	1	0
+one-arm-kettlebell-floor-glute-bridge-press	单臂壶铃臀桥卧推	壶铃		卧推	次	1	0
+one-arm-kettlebell-floor-press	单臂壶铃地板卧推	壶铃		卧推	次	1	0
+one-arm-kettlebell-front-squat	单臂壶铃前蹲	壶铃		负重深蹲	次	1	0
+one-arm-kettlebell-push-press	单臂壶铃借力推举	壶铃		借力推举	次	1	0
+one-arm-kettlebell-row	单臂壶铃划船	壶铃	平板训练凳	划船	次	1	1
+one-arm-kettlebell-shoulder-press	单臂壶铃肩推	壶铃		肩推	次	1	1
+one-arm-kettlebell-swing	单臂壶铃摆动	壶铃		摆动	次	1	0
+one-arm-kettlebell-tricep-kickback	单臂壶铃俯身臂屈伸	壶铃		俯身臂屈伸	次	1	0
+one-arm-landmine-press	单臂地雷杆推举	地雷杆		地雷杆	次	1	0
+one-arm-lat-pulldown	单臂高位下拉	高位下拉器		下拉	次	1	1
+one-arm-seated-cable-row	单臂坐姿绳索划船	固定器械		划船	次	1	1
+one-arm-single-leg-dumbbell-romanian-deadlift	单臂单腿哑铃罗马尼亚硬拉	哑铃		单腿硬拉	次	1	0
+one-arm-single-leg-kettlebell-romanian-deadlift	单臂单腿壶铃罗马尼亚硬拉	壶铃		单腿硬拉	次	1	0
+overhead-squat	杠铃过顶深蹲	杠铃		负重深蹲	次	0	0
+overhead-tricep-extension	哑铃过顶臂屈伸	哑铃		臂屈伸	次	0	1
+overhead-triceps-stretch	肱三头肌拉伸	自重		拉伸	秒	1	0
+pause-deadlift	暂停硬拉	杠铃		杠铃硬拉	次	0	0
+pause-pull-up	暂停引体向上	单杠		引体	次	0	0
+pause-squat	暂停深蹲	杠铃	深蹲架	负重深蹲	次	0	0
+paused-bench-press	暂停卧推	杠铃	平板训练凳	卧推	次	0	0
+paused-incline-bench-press	暂停上斜卧推	杠铃	上斜训练凳	卧推	次	0	0
+paused-ohp	暂停肩推	杠铃		肩推	次	0	0
+pec-deck	蝴蝶机夹胸	固定器械		飞鸟	次	0	0
+pendlay-row	潘德雷划船	杠铃		俯身划船	次	0	0
+pigeon-stretch	鸽子式拉伸	自重		拉伸	秒	1	0
+pike-push-ups	折刀俯卧撑	自重		倒置推	次	0	0
+pilates-kneeling-side-kick	普拉提跪姿侧踢	自重		外展	次	1	0
+pilates-leg-pull-back	普拉提反向抬腿	自重		抬腿	次	0	0
+pilates-leg-pull-front	普拉提俯撑抬腿	自重		抬腿	次	0	0
+pilates-roll-down	普拉提脊柱下卷	自重		前屈转换	次	0	0
+pilates-roll-over	普拉提翻滚	自重		翻滚	次	0	0
+pilates-saw	普拉提锯式	自重		锯式	次	1	0
+pilates-side-bend	普拉提侧屈	自重		侧屈	次	1	0
+pilates-spine-stretch-forward	普拉提前屈伸展	自重		前屈	次	0	0
+pilates-spine-twist	普拉提脊柱扭转	自重		转体	次	0	0
+pistol-squat	手枪蹲	自重		单腿蹲	次	1	0
+planche	俄式挺身	自重		保持	秒	0	0
+planche-lean-floor	地面俄挺前倾	自重		保持	秒	0	0
+plank	平板支撑	自重		平板	秒	0	1
+plank-knee-tuck	平板收膝	自重		收膝	次	0	0
+plate-loaded-donkey-calf-raise	挂片驴式提踵	固定器械		提踵	次	0	0
+plate-loaded-glute-drive	挂片臀推	固定器械		臀推	次	0	0
+plate-loaded-lateral-raise	挂片侧平举	固定器械		侧平举	次	0	0
+plate-loaded-seated-dip-machine	挂片坐姿臂屈伸	固定器械		坐姿下压	次	0	0
+plate-loaded-shrug	挂片耸肩	固定器械		耸肩	次	0	0
+plate-pinch	杠铃片捏握	杠铃片		保持	秒	1	0
+plate-pullover	杠铃片仰卧拉起	杠铃片	平板训练凳	仰卧拉起	次	0	0
+plow-pose	犁式	自重		拉伸	秒	0	0
+plyo-lunge	交替弓步跳	自重		跳跃	次	1	0
+plyo-push-up	爆发俯卧撑	自重		爆发推	次	0	0
+preacher-curl	曲杠牧师凳弯举	EZ 杠	牧师凳	弯举	次	0	0
+preacher-hammer-curl	牧师凳锤式弯举	哑铃	牧师凳	弯举	次	0	0
+pseudo-planche-push-ups	伪俄挺俯卧撑	自重		窄距撑	次	0	0
+pull-up	引体向上	单杠		引体	次	0	1
+puppy-pose	小狗式	自重		拉伸	秒	0	0
+push-jerk	杠铃借力挺举	杠铃		挺举	次	0	0
+push-press	杠铃借力推举	杠铃		借力推举	次	0	0
+push-up	俯卧撑	自重		俯卧撑	次	0	1
+pyramid-pose	金字塔式	自重		拉伸	秒	1	0
+rack-pull	架上硬拉	杠铃	深蹲架	杠铃硬拉	次	0	0
+rear-delt-fly	哑铃后束飞鸟	哑铃		反飞鸟	次	0	0
+reclined-butterfly	仰卧蝴蝶式	自重		拉伸	秒	0	0
+renegade-row	哑铃平板划船	哑铃		平板划船	次	1	0
+reverse-crunches	反向卷腹	自重		收腹	次	0	1
+reverse-curl	反握杠铃弯举	杠铃		弯举	次	0	0
+reverse-grip-bent-over-row	反握杠铃俯身划船	杠铃		俯身划船	次	0	0
+reverse-grip-lat-pulldown	反握高位下拉	高位下拉器		下拉	次	0	1
+reverse-lunge	哑铃反向弓步蹲	哑铃		后撤弓步	次	1	1
+reverse-nordic-curl	反向北欧挺身	自重		后倾	次	0	0
+reverse-plank	反向平板支撑	自重		保持	秒	0	0
+reverse-plank-dips	反向平板臂屈伸	自重		臂屈伸下沉	次	0	0
+reverse-tabletop-hip-pulses	反向桌式提髋	自重		提髋	次	0	0
+reverse-tabletop-hold	反向桌式保持	自重		保持	秒	0	0
+revolved-chair-pose	扭转幻椅式	自重		保持	秒	1	0
+revolved-crescent-lunge	扭转新月式	自重		保持	秒	1	0
+ring-dead-hang	吊环悬垂	吊环		悬垂	秒	0	0
+ring-dips	吊环臂屈伸	吊环		臂屈伸下沉	次	0	0
+ring-face-pull	吊环面拉	吊环		面拉	次	0	0
+ring-l-sit	吊环L形支撑	吊环		保持	秒	0	0
+ring-muscle-up	吊环双力臂	吊环		双力臂	次	0	0
+ring-plank	吊环平板支撑	吊环		平板	秒	0	0
+ring-push-up	吊环俯卧撑	吊环		俯卧撑	次	0	0
+ring-row	吊环划船	吊环		悬挂划船	次	0	1
+ring-support-hold	吊环支撑保持	吊环		保持	秒	0	0
+rings-inverted-row	吊环反向划船	吊环		悬挂划船	次	0	0
+romanian-deadlift	杠铃罗马尼亚硬拉	杠铃		髋铰链	次	0	1
+rope-climb	爬绳	绳索		攀爬	次	0	0
+rowing-machine	划船机	划船机		划船机	秒	0	1
+running	跑步	自重		步伐	秒	0	1
+russian-twist	俄罗斯转体	自重		转体	次	0	1
+sandbag-carry	沙袋负重行走	沙袋		行走	秒	0	0
+savasana	摊尸式	自重		放松	秒	0	0
+scapular-pull-ups	肩胛引体向上	单杠		肩胛	次	0	0
+scissor-kicks	仰卧剪刀腿	自重		打腿	次	0	0
+seated-barbell-overhead-press	坐姿杠铃推举	杠铃	平板训练凳	肩推	次	0	0
+seated-cable-row	坐姿绳索划船	固定器械		划船	次	0	1
+seated-calf-raise	坐姿提踵	固定器械		提踵	次	0	1
+seated-db-press	坐姿哑铃推举	哑铃	平板训练凳	肩推	次	0	1
+seated-dip-machine	器械坐姿臂屈伸	固定器械		坐姿下压	次	0	1
+seated-dumbbell-curl	坐姿哑铃弯举	哑铃	平板训练凳	弯举	次	0	1
+seated-dumbbell-lateral-raise	坐姿哑铃侧平举	哑铃	平板训练凳	侧平举	次	0	1
+seated-dumbbell-tricep-extension	坐姿哑铃臂屈伸	哑铃	平板训练凳	臂屈伸	次	0	1
+seated-forward-fold	坐姿前屈	自重		前屈	秒	0	0
+seated-leg-curl	坐姿腿弯举	固定器械		腿弯举	次	0	1
+seated-smith-machine-shoulder-press	坐姿史密斯肩推	史密斯机	平板训练凳	肩推	次	0	0
+seated-spinal-twist	坐姿脊柱扭转	自重		拉伸	秒	1	0
+seated-straddle-stretch	坐姿分腿前屈	自重		前屈	秒	0	0
+shrimp-squat	虾式深蹲	自重		单腿蹲	次	1	0
+shrug	杠铃耸肩	杠铃		耸肩	次	0	0
+side-lunge	侧弓步	自重		侧弓步	次	1	1
+side-lying-hip-abduction	侧卧髋外展	自重		外展	次	1	1
+side-lying-hip-abduction-hold	侧卧髋外展保持	自重		下肢保持	秒	1	0
+side-lying-hip-adduction	侧卧髋内收	自重		内收	次	1	1
+side-lying-hip-adduction-hold	侧卧髋内收保持	自重		下肢保持	秒	1	0
+side-lying-lateral-raise	侧卧哑铃侧平举	哑铃	平板训练凳	侧平举	次	1	0
+side-plank	侧平板支撑	自重		侧桥	秒	1	1
+side-plank-leg-lift	侧桥抬腿	自重		抬腿	次	1	0
+side-plank-leg-lift-hold	侧桥抬腿保持	自重		侧桥	秒	1	0
+single-arm-chest-supported-dumbbell-row	单臂上斜凳哑铃划船	哑铃	上斜训练凳	划船	次	1	1
+single-arm-db-row	单臂哑铃划船	哑铃	平板训练凳	划船	次	1	1
+single-arm-dumbbell-bench-press	单臂哑铃卧推	哑铃	平板训练凳	卧推	次	1	1
+single-arm-dumbbell-overhead-tricep-extension	单臂哑铃过顶臂屈伸	哑铃		臂屈伸	次	1	1
+single-arm-hammer-curl	单臂锤式弯举	哑铃		弯举	次	1	1
+single-arm-machine-shoulder-press	单臂器械肩推	固定器械		肩推	次	1	0
+single-arm-plank	单臂平板支撑	自重		平板	秒	1	0
+single-arm-plate-loaded-lateral-raise	单臂挂片侧平举	固定器械		侧平举	次	1	0
+single-arm-tricep-pushdown	单臂绳索下压	固定器械		下压	次	1	1
+single-db-svend-press	单哑铃夹胸前推	哑铃		夹胸推	次	0	0
+single-leg-box-squat	单腿箱式深蹲	自重	稳固踏台	箱式蹲	次	1	0
+single-leg-calf-raise	单腿提踵	自重		提踵	次	1	1
+single-leg-extension	单腿腿屈伸	固定器械		腿屈伸	次	1	1
+single-leg-glute-bridge	单腿臀桥	自重		臀桥	次	1	1
+single-leg-glute-bridge-hold	单腿臀桥保持	自重		下肢保持	秒	1	0
+single-leg-hip-thrust	单腿臀推	自重	平板训练凳	臀推	次	1	1
+single-leg-hip-thrust-hold	单腿臀推保持	自重	平板训练凳	下肢保持	秒	1	0
+single-leg-lying-leg-curl	单腿俯卧腿弯举	固定器械		腿弯举	次	1	1
+single-leg-press	单腿腿举	固定器械		腿举	次	1	1
+single-leg-rdl-hold	单腿罗马尼亚硬拉保持	自重		下肢保持	秒	1	0
+single-leg-romanian-deadlift	单腿哑铃罗马尼亚硬拉	哑铃		单腿硬拉	次	1	0
+sissy-squat	西斯深蹲	自重		后倾	次	0	0
+sit-ups	仰卧起坐	自重		仰卧起坐	次	0	0
+six-inch-hold	仰卧低位抬腿保持	自重		保持	秒	0	0
+ski-erg	滑雪机	滑雪训练机		向后拉	秒	0	0
+skull-crusher	杠铃仰卧臂屈伸	杠铃	平板训练凳	臂屈伸	次	0	0
+sled-push	雪橇推	雪橇机		推雪橇	秒	0	0
+sled-row	雪橇划船	雪橇机		向后拉	次	0	0
+smith-machine-bench-press	史密斯卧推	史密斯机	平板训练凳	卧推	次	0	0
+smith-machine-bent-over-row	史密斯俯身划船	史密斯机		俯身划船	次	0	0
+smith-machine-bulgarian-split	史密斯保加利亚分腿蹲	史密斯机	平板训练凳	分腿蹲	次	1	0
+smith-machine-calf-raise	史密斯提踵	史密斯机		提踵	次	0	0
+smith-machine-decline-bench-press	史密斯下斜卧推	史密斯机	带勾脚的下斜训练凳	卧推	次	0	0
+smith-machine-front-squat	史密斯前蹲	史密斯机		负重深蹲	次	0	0
+smith-machine-good-morning	史密斯早安式	史密斯机		早安	次	0	0
+smith-machine-hip-thrust	史密斯臀推	史密斯机	平板训练凳	臀推	次	0	0
+smith-machine-incline-bench-press	史密斯上斜卧推	史密斯机	上斜训练凳	卧推	次	0	0
+smith-machine-rdl	史密斯罗马尼亚硬拉	史密斯机		髋铰链	次	0	0
+smith-machine-reverse-grip-bent-over-row	史密斯反握俯身划船	史密斯机		俯身划船	次	0	0
+smith-machine-reverse-lunge	史密斯反向弓步蹲	史密斯机		后撤弓步	次	1	0
+smith-machine-shoulder-press	史密斯肩推	史密斯机		肩推	次	0	0
+smith-machine-shrug	史密斯耸肩	史密斯机		耸肩	次	0	0
+smith-machine-split-squat	史密斯分腿蹲	史密斯机		分腿蹲	次	1	0
+smith-machine-squat	史密斯深蹲	史密斯机		负重深蹲	次	0	0
+smith-machine-upright-row	史密斯直立划船	史密斯机		直立划船	次	0	0
+snatch	杠铃抓举	杠铃		抓举	次	0	0
+sphinx-pose	狮身人面式	自重		拉伸	秒	0	0
+spider-curl	哑铃蜘蛛弯举	哑铃	上斜训练凳	弯举	次	0	0
+spiderman-push-up	蜘蛛侠俯卧撑	自重		窄距撑	次	1	0
+split-jerk	分腿挺举	杠铃		挺举	次	0	0
+split-squat	分腿蹲	自重		分腿蹲	次	1	1
+spoto-press	斯波托卧推	杠铃	平板训练凳	卧推	次	0	0
+squat	杠铃深蹲	杠铃	深蹲架	负重深蹲	次	0	0
+squat-hold	静蹲	自重		下肢保持	秒	0	0
+squat-pulse	深蹲小幅起落	自重		小幅深蹲	次	0	0
+stability-ball-hip-bridge	健身球臀桥	瑜伽球		臀桥	次	0	0
+stability-ball-knee-tuck	健身球收膝	瑜伽球		收膝	次	0	0
+stability-ball-push-up	健身球垫脚俯卧撑	瑜伽球		俯卧撑	次	0	0
+stability-ball-push-up-hands-on-ball	健身球撑手俯卧撑	瑜伽球		俯卧撑	次	0	0
+stability-ball-wall-squat	健身球靠墙深蹲	瑜伽球	墙面	负重深蹲	次	0	0
+stair-climber	登阶机	登阶机		踏步	秒	0	0
+standing-adductor-stretch	站姿内收肌拉伸	自重		拉伸	秒	1	0
+standing-calf-raise	站姿提踵	自重	稳固踏台	提踵	次	0	1
+standing-calf-stretch	站姿小腿拉伸	自重	墙面	拉伸	秒	1	0
+standing-forward-fold	站姿前屈	自重		前屈	秒	0	0
+standing-forward-fold-to-half-lift	站姿前屈转半抬背	自重		前屈转换	次	0	0
+standing-hip-abduction	站姿髋外展	自重		外展	次	1	1
+standing-quad-stretch	站姿大腿前侧拉伸	自重		拉伸	秒	1	0
+standing-side-bend	站姿侧屈拉伸	自重		拉伸	秒	1	0
+standing-side-bend-flow	站姿动态侧屈	自重		侧屈	次	0	0
+standing-split	站立劈叉	自重		拉伸	秒	1	0
+stationary-bike	固定单车	动感单车		单车	秒	0	0
+step-up-to-balance	徒手登阶提膝平衡	自重	稳固踏台	登阶	次	1	1
+step-ups	徒手登阶	自重	稳固踏台	登阶	次	1	1
+stiff-leg-deadlift	杠铃直腿硬拉	杠铃		髋铰链	次	0	0
+straight-arm-pulldown	绳索直臂下拉	固定器械		直臂下拉	次	0	1
+straight-bar-cable-front-raise	直杆绳索前平举	固定器械		前平举	次	0	0
+straight-bar-dips	单杠臂屈伸	单杠		臂屈伸下沉	次	0	0
+strict-curl	哑铃严格弯举	哑铃		弯举	次	0	1
+suitcase-carry	单侧提重行走	哑铃/壶铃		行走	秒	1	1
+sumo-deadlift	杠铃相扑硬拉	杠铃		杠铃硬拉	次	0	0
+sumo-squat	杠铃相扑深蹲	杠铃	深蹲架	负重深蹲	次	0	0
+superman	超人式	自重		超人	次	0	0
+supine-spinal-twist	仰卧脊柱扭转	自重		拉伸	秒	1	0
+supine-windshield-wipers	仰卧雨刷式	自重		雨刷	次	0	0
+supported-shoulderstand	辅助肩倒立	自重		保持	秒	0	0
+supported-single-leg-stand	扶物单腿站立	自重		平衡	秒	1	0
+svend-press	杠铃片夹胸前推	杠铃片		夹胸推	次	0	0
+t-bar-row	T杠划船	T 杠		划船	次	0	0
+tandem-stance	前后脚直线站立	自重		平衡	秒	0	0
+thoracic-bridge	胸椎桥式	自重		保持	秒	0	0
+thread-the-needle	穿针式	自重		拉伸	秒	1	0
+thread-the-needle-flow	动态穿针式	自重		穿针	次	1	0
+three-legged-dog	单腿下犬式	自重		保持	秒	1	0
+thruster	杠铃深蹲推举	杠铃		蹲推	次	0	0
+toes-to-bar	悬垂脚触杠	单杠		举腿	次	0	0
+torso-twists	站姿转体	自重		转体	次	0	0
+treadmill-running	跑步机跑步	跑步机		走跑	秒	0	0
+tree-pose	树式	自重		保持	秒	1	0
+triangle-pose	三角式	自重		拉伸	秒	1	0
+tricep-kickback	哑铃俯身臂屈伸	哑铃		俯身臂屈伸	次	0	1
+tricep-pushdown	绳索下压	固定器械		下压	次	0	1
+triceps-dip-hold-bars	双杠臂屈伸保持	双杠		保持	秒	0	0
+triceps-dip-hold-bench	凳上臂屈伸保持	自重	平板训练凳	保持	秒	0	0
+trx-bicep-curl	TRX弯举	TRX 悬挂带		弯举	次	0	1
+trx-chest-press	TRX推胸	TRX 悬挂带		推胸	次	0	1
+trx-face-pull	TRX面拉	TRX 悬挂带		面拉	次	0	1
+trx-hamstring-curl	TRX屈腿	TRX 悬挂带		腿弯举	次	0	1
+trx-lunge	TRX弓步	TRX 悬挂带		弓步	次	1	1
+trx-pistol-squat	TRX手枪蹲	TRX 悬挂带		单腿蹲	次	1	0
+trx-plank	TRX平板支撑	TRX 悬挂带		平板	秒	0	1
+trx-row	TRX划船	TRX 悬挂带		悬挂划船	次	0	1
+trx-side-plank	TRX侧平板支撑	TRX 悬挂带		侧桥	秒	1	1
+trx-squat	TRX深蹲	TRX 悬挂带		蹲	次	0	1
+trx-tricep-extension	TRX臂屈伸	TRX 悬挂带		臂屈伸	次	0	1
+trx-y-fly	TRX Y字飞鸟	TRX 悬挂带		Y字	次	0	0
+upright-row	杠铃直立划船	杠铃		直立划船	次	0	0
+upward-dog	上犬式	自重		拉伸	秒	0	0
+v-bar-lat-pulldown	V柄高位下拉	高位下拉器		下拉	次	0	0
+v-bar-tricep-pushdown	V柄绳索下压	固定器械		下压	次	0	0
+v-sit	V形坐姿保持	自重		保持	秒	0	0
+v-ups	V字两头起	自重		收腹	次	0	0
+walking	步行	自重		步伐	秒	0	1
+walking-lunge	行走弓步	自重		弓步	次	1	1
+wall-ball	药球砸墙	药球	墙面	蹲推	次	0	0
+wall-hamstring-stretch	靠墙大腿后侧拉伸	自重	墙面	拉伸	秒	1	0
+wall-push-ups	靠墙俯卧撑	自重	墙面	俯卧撑	次	0	1
+wall-sit	靠墙静蹲	自重	墙面	靠墙	秒	0	1
+warrior-one	战士一式	自重		保持	秒	1	0
+warrior-three	战士三式	自重		保持	秒	1	0
+warrior-two	战士二式	自重		保持	秒	1	0
+weighted-dips	负重双杠臂屈伸	双杠	负重腰带	臂屈伸下沉	次	0	0
+weighted-pull-up	负重引体向上	单杠	负重腰带	引体	次	0	0
+weighted-wall-crunch	负重靠墙卷腹	杠铃片/哑铃/壶铃	墙面	卷腹	次	0	0
+wide-grip-bench-press	宽握卧推	杠铃	平板训练凳	卧推	次	0	0
+wide-grip-pull-ups	宽握引体向上	单杠		引体	次	0	0
+wide-grip-push-ups	宽距俯卧撑	自重		俯卧撑	次	0	1
+wide-grip-seated-cable-row	宽握坐姿绳索划船	固定器械		划船	次	0	1
+wide-legged-forward-fold	站姿分腿前屈	自重		前屈	秒	0	0
+wide-stance-leg-press	宽距腿举	固定器械		腿举	次	0	0
+worlds-greatest-stretch	全球最佳拉伸	自重		弓步伸展	次	1	0
+wrist-curl	哑铃腕弯举（双手）	哑铃	平板训练凳	腕弯举	次	0	0
+wrist-roller	卷腕器	卷腕器		卷腕	次	0	0
+zercher-squat	泽奇深蹲	杠铃	深蹲架	负重深蹲	次	0	0
+zottman-curl	佐特曼弯举	哑铃		佐特曼	次	0	0

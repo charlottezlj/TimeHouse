@@ -16,7 +16,8 @@ public final class TrainingSelection {
     }
 
     public static boolean foundation(Exercise e) {
-        return Arrays.asList("exercise_bird_dog", "exercise_dead_bug", "exercise_glute_bridge",
+        return Arrays.asList("repdb_bird-dog", "repdb_dead-bug", "repdb_glute-bridge", "repdb_wall-push-ups",
+                "repdb_bodyweight-squat", "repdb_band-shoulder-external-rotation", "repdb_face-pull", "exercise_bird_dog", "exercise_dead_bug", "exercise_glute_bridge",
                 "exercise_wall_pushup", "exercise_sit_to_stand", "exercise_band_external_rotation",
                 "exercise_face_pull").contains(e.id());
     }

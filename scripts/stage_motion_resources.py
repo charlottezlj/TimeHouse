@@ -97,10 +97,6 @@ def main():
             actual = {Path(n).name: sha(apk.read(n)) for n in apk.namelist()
                       if n.startswith("res/raw/") and n.endswith(".webp") and "motion_" in n}
             require(actual == selected, "Packaged motion inventory or SHA-256 mismatch")
-            for file in CANDIDATES.iterdir():
-                if file.is_file() and not file.name.startswith("."):
-                    require(apk.read("assets/motion_candidates/" + file.name) == file.read_bytes(),
-                            "Packaged candidate mismatch for " + file.name)
     print(f"Motion media ({args.mode}): {len(selected)} verified resources")
 
 

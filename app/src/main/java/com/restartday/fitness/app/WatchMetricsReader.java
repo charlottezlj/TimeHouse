@@ -43,7 +43,7 @@ final class WatchMetricsReader {
                 public void onResult(AggregateRecordsResponse<T> response) {
                     try {
                         T value = response.get(type);
-                        if (value == null || response.getDataOrigins(type).isEmpty()) {
+                        if (value == null || response.getDataOrigins(type) == null || response.getDataOrigins(type).isEmpty()) {
                             // Aggregates can omit providers excluded from system priority. Never present
                             // the source-less basal-energy fallback as recorded workout calories.
                             readRaw(name, rawType, rawNumber, -1, new ArrayList<R>()); return;
@@ -55,10 +55,12 @@ final class WatchMetricsReader {
                             result.put(name, new JSONObject().put("value", number.applyAsDouble(value)).put("sources", sources)
                                     .put("start", start).put("end", end));
                         }
-                    } catch (Exception ignored) { }
+                    } catch (Exception ignored) {
+                        readRaw(name, rawType, rawNumber, -1, new ArrayList<R>()); return;
+                    }
                     finish();
                 }
-                public void onError(HealthConnectException error) { error(name, error.getMessage()); finish(); }
+                public void onError(HealthConnectException error) { readRaw(name, rawType, rawNumber, -1, new ArrayList<R>()); }
             });
         } catch (Exception error) { error(name, error.getMessage()); finish(); }
     }
@@ -67,7 +69,8 @@ final class WatchMetricsReader {
             ReadRecordsRequestUsingFilters.Builder<R> request = new ReadRecordsRequestUsingFilters.Builder<>(type)
                     .setTimeRangeFilter(new TimeInstantRangeFilter.Builder().setStartTime(Instant.ofEpochMilli(start))
                             .setEndTime(Instant.ofEpochMilli(end)).build()).setPageSize(1000);
-            if (!origin.isEmpty()) request.addDataOrigins(new DataOrigin.Builder().setPackageName(origin).build());
+            // A companion can export the session and its metrics through different packages.
+            // Query all authorised sources here. storeRaw selects one provider per metric.
             if (token >= 0) request.setPageToken(token);
             manager.readRecords(request.build(), context.getMainExecutor(), new OutcomeReceiver<ReadRecordsResponse<R>, HealthConnectException>() {
                 public void onResult(ReadRecordsResponse<R> response) {
@@ -106,7 +109,10 @@ final class WatchMetricsReader {
                 if (from < last) { overlaps = true; break; }
                 coverage += Math.max(0, to - from); value += number.applyAsDouble(row); last = to;
             }
-            if (!overlaps && coverage > bestCoverage) { bestCoverage = coverage; bestValue = value; bestSource = entry.getKey(); }
+            if (!overlaps && coverage > 0 && (entry.getKey().equals(origin) || coverage > bestCoverage)) {
+                bestCoverage = coverage; bestValue = value; bestSource = entry.getKey();
+                if (origin.equals(bestSource)) break;
+            }
         }
         if (bestSource != null) result.put(name, new JSONObject().put("value", bestValue)
                 .put("sources", new JSONArray().put(bestSource)).put("start", start).put("end", end)

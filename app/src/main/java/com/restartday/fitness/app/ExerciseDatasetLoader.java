@@ -276,7 +276,7 @@ public final class ExerciseDatasetLoader {
         return value;
     }
 
-    private static String readUtf8(InputStream input) throws Exception {
+    static String readUtf8(InputStream input) throws Exception {
         try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int read;

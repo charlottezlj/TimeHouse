@@ -40,18 +40,24 @@ done
 rm -rf "$BUILD"
 mkdir -p "$BUILD/compiled" "$BUILD/generated" "$BUILD/classes" "$BUILD/dex" "$ROOT/build"
 
-# The review workspace keeps all original media. Only fingerprinted animations
-# go into public builds. TIMEHOUSE_MEDIA=full is for private historical QA.
+# In addition to the new offline catalog, public builds include only
+# fingerprinted legacy animations. TIMEHOUSE_MEDIA=full is for private historical QA.
 MEDIA_MODE="${TIMEHOUSE_MEDIA:-reviewed}"
 PYTHON="${PYTHON:-python3}"
+if ! "$PYTHON" -c "import PIL" 2>/dev/null && [[ -x "$ROOT/build/venv/bin/python" ]]; then
+  PYTHON="$ROOT/build/venv/bin/python"
+fi
 "$PYTHON" "$ROOT/scripts/stage_motion_resources.py" --mode "$MEDIA_MODE" --stage "$BUILD/res" >&2
+"$PYTHON" "$ROOT/scripts/stage_training_library.py" --stage "$BUILD/res" >&2
+"$PYTHON" -c 'import shutil, sys
+shutil.copytree(sys.argv[1], sys.argv[2], ignore=shutil.ignore_patterns("motion_candidates"))' "$ROOT/app/src/main/assets" "$BUILD/assets"
 "$AAPT2" compile --dir "$BUILD/res" -o "$BUILD/compiled/resources.zip"
 
 "$AAPT2" link \
   -I "$ANDROID_JAR" \
   --debug-mode \
   --manifest "$ROOT/app/src/main/AndroidManifest.xml" \
-  -A "$ROOT/app/src/main/assets" \
+  -A "$BUILD/assets" \
   --java "$BUILD/generated" \
   --auto-add-overlay \
   -R "$BUILD/compiled/resources.zip" \
@@ -92,4 +98,5 @@ fi
 
 "$APKSIGNER" verify --print-certs "$OUT_APK" >/dev/null
 "$PYTHON" "$ROOT/scripts/stage_motion_resources.py" --mode "$MEDIA_MODE" --check-apk "$OUT_APK" >&2
+"$PYTHON" "$ROOT/scripts/stage_training_library.py" --check-apk "$OUT_APK" >&2
 echo "$OUT_APK"
