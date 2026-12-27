@@ -94,31 +94,111 @@ public final class DayFoodLog {
     }
 
     public boolean hasUnestimatedMeals() {
-        for (FoodLogEntry entry : entries) if (!entry.hasNutrition()) return true;
-        return false;
+        return unestimatedCount() > 0;
+    }
+
+    public int estimableCount() {
+        int count = 0;
+        for (FoodLogEntry entry : entries) if (entry.canEstimate()) count++;
+        return count;
+    }
+
+    public int unestimatedCount() {
+        int count = 0;
+        for (FoodLogEntry entry : entries) if (entry.canEstimate() && !entry.hasNutrition()) count++;
+        return count;
     }
 
     /** 仅调整餐次时保留原增量，更换食物则移除该笔旧估算并按文字记录保存。 */
     public boolean edit(int index, FoodLogEntry expected, String slot, String label) {
+        return edit(index, expected, slot, label, expected.photo());
+    }
+
+    public boolean edit(int index, FoodLogEntry expected, String slot, String label, String photo) {
         if (index < 0 || index >= entries.size() || entries.get(index) != expected
                 || label == null || label.trim().isEmpty()) return false;
+        String safePhoto = photo == null ? "" : photo;
         String name = label.trim();
-        if (name.equals(expected.label())) {
-            entries.set(index, expected.copyForMeal(slot, expected.epochMillis()));
+        boolean changedPhotoEstimate = !expected.estimateBasis().isEmpty() && !safePhoto.equals(expected.photo());
+        if (name.equals(expected.label()) && !changedPhotoEstimate) {
+            entries.set(index, expected.copyForMeal(slot, expected.epochMillis()).withPhoto(safePhoto));
         } else {
             undo(index);
-            entries.add(index, FoodLogEntry.note(slot, name, expected.epochMillis()));
+            entries.add(index, FoodLogEntry.note(slot, name, expected.epochMillis()).withPhoto(safePhoto));
         }
         return true;
     }
 
+    public static final class EstimateUpdate {
+        public final int index;
+        public final FoodLogEntry expected;
+        public final MealEnergy energy;
+        public final Map<FoodGroup, Integer> amounts;
+        public final String name;
+        public final String basis;
+
+        public EstimateUpdate(int index, FoodLogEntry expected, MealEnergy energy,
+                Map<FoodGroup, Integer> amounts, String name, String basis) {
+            this.index = index;
+            this.expected = expected;
+            this.energy = energy;
+            this.amounts = amounts;
+            this.name = name;
+            this.basis = basis;
+        }
+    }
+
+    public boolean replaceEstimate(int index, FoodLogEntry expected, MealEnergy energy,
+            Map<FoodGroup, Integer> amounts, String name, String basis) {
+        return replaceEstimates(Collections.singletonList(
+                new EstimateUpdate(index, expected, energy, amounts, name, basis))) == 1;
+    }
+
+    /** 批量写回时汇总所有有效餐食的净差额后统一更新合计，避免中间负数截断依赖顺序。 */
+    public int replaceEstimates(List<EstimateUpdate> updates) {
+        if (updates == null || updates.isEmpty()) return 0;
+        List<EstimateUpdate> valid = new ArrayList<EstimateUpdate>();
+        boolean[] seen = new boolean[entries.size()];
+        for (EstimateUpdate u : updates) {
+            if (u == null || u.index < 0 || u.index >= entries.size() || seen[u.index]) continue;
+            if (entries.get(u.index) != u.expected || !u.expected.canEstimate()
+                    || u.energy == null || u.energy.detail().isEmpty()
+                    || u.basis == null || u.basis.isEmpty()) continue;
+            seen[u.index] = true;
+            valid.add(u);
+        }
+        if (valid.isEmpty()) return 0;
+        int deltaKcal = 0, deltaProtein = 0, deltaFiber = 0;
+        int[] deltaGroups = new int[FoodGroup.values().length];
+        for (EstimateUpdate u : valid) {
+            FoodLogEntry updated = new FoodLogEntry(u.name, u.energy.kcal(), u.energy.protein(), u.energy.fiber(),
+                    u.amounts, u.expected.recipeId(), u.expected.epochMillis(), u.expected.mealSlot(),
+                    u.expected.photo(), u.basis);
+            deltaKcal += updated.kcal() - u.expected.kcal();
+            deltaProtein += updated.protein() - u.expected.protein();
+            deltaFiber += updated.fiber() - u.expected.fiber();
+            for (FoodGroup group : FoodGroup.values()) {
+                deltaGroups[group.ordinal()] += updated.grams().getOrDefault(group, 0)
+                        - u.expected.grams().getOrDefault(group, 0);
+            }
+            entries.set(u.index, updated);
+        }
+        kcal = Math.max(0, kcal + deltaKcal);
+        protein = Math.max(0, protein + deltaProtein);
+        fiber = Math.max(0, fiber + deltaFiber);
+        for (FoodGroup group : FoodGroup.values()) {
+            addGrams(group, deltaGroups[group.ordinal()]);
+        }
+        return valid.size();
+    }
+
     /**
-     * 确认记入一笔：累加到当日总量，并留一份增量以便撤销。
-     * 超过 {@link #MAX_ENTRIES} 时丢掉最早的一笔历史（总量不动，只是那笔不再能撤销）。
+     * 确认记入一笔：累加到当日总量，并留一份增量以便修改和删除。
+     * 达到 {@link #MAX_ENTRIES} 上限时拒绝新增，不静默淘汰已有记录。
      */
-    public void record(FoodLogEntry entry) {
-        if (entry == null) {
-            return;
+    public boolean record(FoodLogEntry entry) {
+        if (entry == null || entries.size() >= MAX_ENTRIES) {
+            return false;
         }
         kcal += entry.kcal();
         protein += entry.protein();
@@ -130,9 +210,7 @@ public final class DayFoodLog {
             recipeIds.add(entry.recipeId());
         }
         entries.add(entry);
-        while (entries.size() > MAX_ENTRIES) {
-            entries.remove(0);
-        }
+        return true;
     }
 
     /**

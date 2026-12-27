@@ -13,6 +13,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Minimal client for Google's Gemini generateContent REST endpoint.
@@ -28,18 +30,20 @@ final class GeminiClient {
 
         void onError(String message);
 
+        default void onAnswer(AiAnswer answer) { onResult(answer.text); }
+
         default void onModelFallback(String requestedModel, String fallbackModel) {
             // Callers that persist model settings can override this hook.
         }
     }
 
     private static final class RequestResult {
-        final String text;
+        final AiAnswer answer;
         final String requestedModel;
         final String fallbackModel;
 
-        RequestResult(String text, String requestedModel, String fallbackModel) {
-            this.text = text;
+        RequestResult(AiAnswer answer, String requestedModel, String fallbackModel) {
+            this.answer = answer;
             this.requestedModel = requestedModel;
             this.fallbackModel = fallbackModel;
         }
@@ -66,35 +70,56 @@ final class GeminiClient {
 
     void generate(final String apiKey, final String model, final String prompt,
             final byte[] imageBytes, final String imageMimeType, final Callback callback) {
-        generate(apiKey, model, prompt, imageBytes, imageMimeType, false, false, callback);
+        List<AiImage> images = imageBytes != null && imageBytes.length > 0
+                ? Collections.singletonList(new AiImage("", imageBytes, imageMimeType))
+                : Collections.<AiImage>emptyList();
+        generate(apiKey, model, prompt, images, false, false, true, callback);
+    }
+
+    void generate(final String apiKey, final String model, final String prompt,
+            final List<AiImage> images, final Callback callback) {
+        generate(apiKey, model, prompt, images == null ? Collections.<AiImage>emptyList() : images,
+                false, false, true, callback);
+    }
+
+    void generateNoFallback(final String apiKey, final String model, final String prompt,
+            final List<AiImage> images, final Callback callback) {
+        generate(apiKey, model, prompt, images == null ? Collections.<AiImage>emptyList() : images,
+                false, false, false, callback);
     }
 
     void generateWithGoogleSearch(final String apiKey, final String model, final String prompt,
             final Callback callback) {
-        generate(apiKey, model, prompt, null, null, true, false, callback);
+        generate(apiKey, model, prompt, Collections.<AiImage>emptyList(), true, false, true, callback);
+    }
+
+    void generateWithGoogleSearchNoFallback(final String apiKey, final String model, final String prompt,
+            final Callback callback) {
+        generate(apiKey, model, prompt, Collections.<AiImage>emptyList(), true, false, false, callback);
     }
 
     void generateWithUrlContext(final String apiKey, final String model, final String prompt,
             final Callback callback) {
-        generate(apiKey, model, prompt, null, null, false, true, callback);
+        generate(apiKey, model, prompt, Collections.<AiImage>emptyList(), false, true, true, callback);
     }
 
     private void generate(final String apiKey, final String model, final String prompt,
-            final byte[] imageBytes, final String imageMimeType,
-            final boolean googleSearch, final boolean urlContext, final Callback callback) {
+            final List<AiImage> images,
+            final boolean googleSearch, final boolean urlContext, final boolean allowFallback,
+            final Callback callback) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    final RequestResult result = request(apiKey, model, prompt, imageBytes, imageMimeType,
-                            googleSearch, urlContext);
+                    final RequestResult result = request(apiKey, model, prompt, images,
+                            googleSearch, urlContext, allowFallback);
                     main.post(new Runnable() {
                         @Override
                         public void run() {
                             if (result.usedFallback()) {
                                 callback.onModelFallback(result.requestedModel, result.fallbackModel);
                             }
-                            callback.onResult(result.text);
+                            callback.onAnswer(result.answer);
                         }
                     });
                 } catch (Exception e) {
@@ -111,41 +136,50 @@ final class GeminiClient {
     }
 
     private RequestResult request(String apiKey, String model, String prompt,
-            byte[] imageBytes, String imageMimeType, boolean googleSearch, boolean urlContext) throws Exception {
+            List<AiImage> images, boolean googleSearch, boolean urlContext, boolean allowFallback) throws Exception {
         String cleanModel = GeminiModelName.normalize(model);
         try {
-            return new RequestResult(requestOnce(apiKey, cleanModel, prompt, imageBytes, imageMimeType,
+            return new RequestResult(requestOnce(apiKey, cleanModel, prompt, images,
                     googleSearch, urlContext), cleanModel, null);
         } catch (ApiException error) {
-            boolean canFallback = error.statusCode == 404
+            boolean canFallback = allowFallback && error.statusCode == 404
                     && !GeminiModelName.DEFAULT_MODEL.equals(cleanModel);
             if (!canFallback) {
                 throw error;
             }
-            String text = requestOnce(apiKey, GeminiModelName.DEFAULT_MODEL, prompt, imageBytes, imageMimeType,
+            AiAnswer answer = requestOnce(apiKey, GeminiModelName.DEFAULT_MODEL, prompt, images,
                     googleSearch, urlContext);
-            return new RequestResult(text, cleanModel, GeminiModelName.DEFAULT_MODEL);
+            return new RequestResult(answer, cleanModel, GeminiModelName.DEFAULT_MODEL);
         }
     }
 
-    private String requestOnce(String apiKey, String cleanModel, String prompt,
-            byte[] imageBytes, String imageMimeType, boolean googleSearch, boolean urlContext) throws Exception {
+    private AiAnswer requestOnce(String apiKey, String cleanModel, String prompt,
+            List<AiImage> images, boolean googleSearch, boolean urlContext) throws Exception {
         String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
                 + cleanModel + ":generateContent";
 
         JSONArray parts = new JSONArray();
-        if (imageBytes != null && imageBytes.length > 0) {
-            JSONObject inlineData = new JSONObject();
-            inlineData.put("mimeType", imageMimeType == null || imageMimeType.length() == 0
-                    ? "image/jpeg" : imageMimeType);
-            inlineData.put("data", Base64.encodeToString(imageBytes, Base64.NO_WRAP));
-            JSONObject imagePart = new JSONObject();
-            imagePart.put("inlineData", inlineData);
-            parts.put(imagePart);
-        }
         JSONObject textPart = new JSONObject();
         textPart.put("text", prompt);
         parts.put(textPart);
+        int imageCount = 0;
+        if (images != null) {
+            for (AiImage image : images) {
+                if (image == null || image.bytes == null || image.bytes.length == 0) continue;
+                imageCount++;
+                if (!image.caption.isEmpty()) {
+                    JSONObject captionPart = new JSONObject();
+                    captionPart.put("text", image.caption);
+                    parts.put(captionPart);
+                }
+                JSONObject inlineData = new JSONObject();
+                inlineData.put("mimeType", image.mimeType);
+                inlineData.put("data", Base64.encodeToString(image.bytes, Base64.NO_WRAP));
+                JSONObject imagePart = new JSONObject();
+                imagePart.put("inlineData", inlineData);
+                parts.put(imagePart);
+            }
+        }
         JSONObject content = new JSONObject();
         content.put("parts", parts);
         JSONArray contents = new JSONArray();
@@ -182,7 +216,7 @@ final class GeminiClient {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("x-goog-api-key", apiKey.trim());
             conn.setConnectTimeout(12000);
-            conn.setReadTimeout(imageBytes != null && imageBytes.length > 0 ? 45000 : 25000);
+            conn.setReadTimeout(imageCount > 1 ? 90000 : imageCount == 1 ? 45000 : 45000);
             conn.setDoOutput(true);
             OutputStream out = conn.getOutputStream();
             try {
@@ -203,7 +237,7 @@ final class GeminiClient {
         }
     }
 
-    private String extractText(String response) throws Exception {
+    private AiAnswer extractText(String response) throws Exception {
         JSONObject root = new JSONObject(response);
         JSONArray candidates = root.optJSONArray("candidates");
         if (candidates == null || candidates.length() == 0) {
@@ -232,7 +266,7 @@ final class GeminiClient {
         if (text.length() == 0) {
             throw new RuntimeException("模型返回为空");
         }
-        return GeminiResponseText.normalizeJson(text);
+        return AiAnswer.gemini(text, candidates.getJSONObject(0));
     }
 
     private String describeError(int code, String response, String model, boolean googleSearch) {

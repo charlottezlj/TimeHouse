@@ -131,6 +131,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -146,6 +147,8 @@ public final class MainActivity extends Activity {
     private static final int GREEN = Color.rgb(21, 92, 80);
     private static final int GREEN_SOFT = Color.rgb(219, 239, 229);
     private static final int CORAL = Color.rgb(195, 87, 67);
+    private static final int MEAL_SURFACE = Color.rgb(216, 233, 248);
+    private static final int MEAL_TEXT = Color.rgb(38, 69, 96);
     private static final int BLUE = Color.rgb(49, 91, 133);
     private static final int AMBER = Color.rgb(144, 86, 21);
     private static final int LINE = Color.rgb(221, 226, 218);
@@ -183,6 +186,8 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_STEP_IMAGE = 4208;
     private static final int REQ_PICK_MEAL_PHOTO = 4209;
     private static final int REQ_UPDATE_INSTALL_PERMISSION = 4210;
+    private static final int REQ_MEAL_CAMERA = 4211;
+    private static final int REQ_MEAL_ALBUM = 4212;
     private static final String HEALTH_READ_HEART_RATE = "android.permission.health.READ_HEART_RATE";
     /** 读手表自己的运动记录，用来把统计窗口对齐到它的起止时刻。 */
     private static final String HEALTH_READ_EXERCISE = "android.permission.health.READ_EXERCISE";
@@ -283,7 +288,10 @@ public final class MainActivity extends Activity {
     private String currentTab = "today";
     private String libraryFilter = "全部";
     private String libraryQuery = "";
-    private String librarySource = "新动作库";
+    private final Set<String> libraryEquipment = new LinkedHashSet<>();
+    private static final String[] LIBRARY_LEVELS = {"", "beginner", "intermediate", "advanced"};
+    private int libraryLevel;
+    private boolean libraryVideo;
     private TrainingCatalog catalog = new TrainingCatalog();
     private ExerciseReviewStore exerciseReviews;
     private int libraryVisibleLimit = 24;
@@ -344,6 +352,8 @@ public final class MainActivity extends Activity {
     private EnergyPlan energyPlan;
     private PagodaTargets pagodaTargets;
     private final List<BuiltinRecipe> builtinRecipes = new ArrayList<BuiltinRecipe>();
+    private static long sharedFoodLogsRevision = 0L;
+    private long localFoodLogsRevision = 0L;
     private final Map<String, DayFoodLog> foodLogs = new HashMap<String, DayFoodLog>();
     private String scienceRecId = "";
     private String scienceRecReason = "";
@@ -365,7 +375,7 @@ public final class MainActivity extends Activity {
         try {
             catalog = TrainingCatalog.load(this);
         } catch (Exception error) {
-            datasetLoadError = "新动作库加载失败，请重新安装更新包。";
+            datasetLoadError = "动作库加载失败，请重新安装更新包。";
         }
         builtinRecipes.addAll(BuiltinRecipeLoader.load(this));
         mealPresets.addAll(QuickMealLoader.load(this));
@@ -385,6 +395,20 @@ public final class MainActivity extends Activity {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBackNavigation);
         }
         renderToday();
+        Bundle draft = savedInstanceState == null ? null : savedInstanceState.getBundle("mealDraft");
+        restoreMealDraft(draft);
+        SharedPreferences state = getSharedPreferences("fitness_state", MODE_PRIVATE);
+        if (state.contains("foodLogs") && !state.contains("foodLogsRecovery")) {
+            Set<String> keep = new HashSet<>();
+            for (DayFoodLog log : foodLogs.values()) {
+                for (FoodLogEntry entry : log.entries()) keep.add(entry.photo());
+            }
+            if (draft != null) {
+                keep.add(draft.getString("photo"));
+                keep.add(draft.getString("camera"));
+            }
+            MealPhotoProvider.prune(getApplicationContext(), keep);
+        }
         String action = getIntent() == null ? null : getIntent().getAction();
         if ("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE".equals(action)
                 || Intent.ACTION_VIEW_PERMISSION_USAGE.equals(action)) {
@@ -399,15 +423,20 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        boolean foodReloaded = false;
+        if (localFoodLogsRevision != sharedFoodLogsRevision) {
+            loadFoodLogs(getSharedPreferences("fitness_state", MODE_PRIVATE).getString("foodLogs", "{}"));
+            foodReloaded = true;
+        }
         if (inSession && sessionVisible) renderSession();
         // 手表配套 App 往往训练结束后几分钟才把数据推到健康连接，所以每次回到 App 补一次同步。
         retryPendingHeartRateSyncs();
         boolean changed = refreshScheduleStatus();
         if (changed) saveState();
         boolean newDay = !todayKey().equals(visibleDay);
-        if ("today".equals(currentTab) && (changed || newDay)) renderToday();
-        else if ("records".equals(currentTab) && newDay) renderRecords();
-        else if ("food".equals(currentTab) && !foodSubpage && newDay) renderFood();
+        if ("today".equals(currentTab) && (changed || newDay || foodReloaded)) renderToday();
+        else if ("records".equals(currentTab) && (newDay || foodReloaded)) renderRecordsPreservingScroll();
+        else if ("food".equals(currentTab) && !foodSubpage && (newDay || foodReloaded)) renderFoodPreservingScroll();
         else if (changed && "overview".equals(trainingPage)) renderTraining();
     }
 
@@ -576,6 +605,18 @@ public final class MainActivity extends Activity {
         if (isTrainingDayToday() || todayLog().hasRecords()) {
             content.addView(button("查看今天的记录", SURFACE, GREEN, v -> renderRecords()), fullButton());
         }
+        if (!inSession) {
+            Button settings = button("设置", Color.TRANSPARENT, GREEN, v -> renderSettings());
+            Drawable icon = getDrawable(R.drawable.ic_nav_settings).mutate();
+            icon.setTint(GREEN);
+            icon.setBounds(0, 0, dp(18), dp(18));
+            settings.setCompoundDrawables(icon, null, null, null);
+            settings.setCompoundDrawablePadding(dp(6));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.gravity = Gravity.CENTER_HORIZONTAL;
+            params.topMargin = dp(12);
+            content.addView(settings, params);
+        }
         renderBottomNav();
         scrollToTop();
     }
@@ -587,10 +628,10 @@ public final class MainActivity extends Activity {
 
     private LinearLayout homeMeals() {
         LinearLayout block = card();
-        block.setBackground(bg(Color.rgb(255, 241, 220), dp(20), LINE, 0));
+        block.setBackground(bg(MEAL_SURFACE, dp(20), LINE, 0));
         List<FoodLogEntry> entries = todayLog().entries();
         block.addView(text(entries.isEmpty() ? "今天吃了什么？" : "今日饮食  ·  已记 " + entries.size() + " 笔",
-                19, Typeface.BOLD, Color.rgb(110, 61, 30)));
+                19, Typeface.BOLD, MEAL_TEXT));
         if (!entries.isEmpty()) {
             TextView last = text(mealLabel(entries.get(entries.size() - 1)), 14, Typeface.NORMAL, INK);
             last.setMaxLines(2);
@@ -1237,16 +1278,44 @@ public final class MainActivity extends Activity {
     private boolean webSearchConfigured() { return aiEnabled && searchProfile().ready(); }
 
     private void generateAi(String prompt, GeminiClient.Callback callback) {
-        generateAi(prompt, null, null, callback);
+        generateAi(prompt, Collections.<AiImage>emptyList(), callback);
     }
 
     private void generateAi(String prompt, byte[] image, String mime, GeminiClient.Callback callback) {
+        List<AiImage> images = image != null && image.length > 0
+                ? Collections.singletonList(new AiImage("", image, mime))
+                : Collections.<AiImage>emptyList();
+        generateAi(prompt, images, callback);
+    }
+
+    private void generateAi(String prompt, List<AiImage> images, GeminiClient.Callback callback) {
         if (!aiConfigured()) { callback.onError("请先配置日常推荐服务"); return; }
         if (generalAi.service == AiService.GEMINI) {
-            geminiClient.generate(generalAi.key, generalAi.model, prompt, image, mime, callback);
+            geminiClient.generate(generalAi.key, generalAi.model, prompt, images, callback);
         } else {
             chatClient.generate(generalAi.service, generalAi.key, generalAi.endpoint, generalAi.model, prompt,
-                    image, mime, false, false, callback);
+                    images, false, false, callback);
+        }
+    }
+
+    /** 餐食估算禁止 404 自动回退，保证单日最多发送 1 次识别请求和 1 次联网查标签请求。 */
+    private void generateMealAi(String prompt, List<AiImage> images, GeminiClient.Callback callback) {
+        if (!aiConfigured()) { callback.onError("请先配置日常推荐服务"); return; }
+        if (generalAi.service == AiService.GEMINI) {
+            geminiClient.generateNoFallback(generalAi.key, generalAi.model, prompt, images, callback);
+        } else {
+            chatClient.generate(generalAi.service, generalAi.key, generalAi.endpoint, generalAi.model, prompt,
+                    images, false, false, callback);
+        }
+    }
+
+    private void generateMealWebSearch(String prompt, GeminiClient.Callback callback) {
+        AiProfile web = searchProfile();
+        if (!aiEnabled || !web.ready()) { callback.onError("请先配置联网服务"); return; }
+        if (web.service == AiService.GEMINI) {
+            geminiClient.generateWithGoogleSearchNoFallback(web.key, web.model, prompt, callback);
+        } else {
+            chatClient.generate(web.service, web.key, web.endpoint, web.model, prompt, null, null, true, false, callback);
         }
     }
 
@@ -2281,7 +2350,7 @@ public final class MainActivity extends Activity {
     private void chooseRoutineExercise() {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(16), 0, dp(16), 0);
         EditText search = routineField(box, "搜索名称或器械", "", false);
-        box.addView(text("新动作库 · 已标心优先", 13, Typeface.BOLD, GREEN));
+        box.addView(text("动作库 · 已标心优先", 13, Typeface.BOLD, GREEN));
         android.widget.ListView list = new android.widget.ListView(this);
         box.addView(list, new LinearLayout.LayoutParams(-1, dp(340)));
         List<Exercise> matches = new ArrayList<>();
@@ -2427,15 +2496,79 @@ public final class MainActivity extends Activity {
     }
 
     private void openLibrary() {
-        librarySource = "新动作库";
+        libraryEquipment.clear();
+        libraryLevel = 0;
+        libraryVideo = false;
         libraryQuery = "";
         libraryVisibleLimit = 24;
         renderLibrary("全部");
     }
 
+    private List<Exercise> libraryExercises() {
+        List<Exercise> entries = new ArrayList<>(catalog.entries.values());
+        entries.addAll(customExercises);
+        entries.removeIf(e -> deletedExerciseIds.contains(e.id()));
+        return entries;
+    }
+
+    private void chooseLibraryEquipment(EditText search) {
+        Set<String> all = new LinkedHashSet<>(Arrays.asList("自重", "哑铃", "杠铃", "弹力带", "壶铃", "固定器械", "TRX 悬挂带"));
+        for (Exercise e : libraryExercises()) {
+            all.addAll(e.equipment());
+            all.addAll(e.requiredEquipment());
+        }
+        String[] labels = all.toArray(new String[0]);
+        boolean[] selected = new boolean[labels.length];
+        for (int i = 0; i < labels.length; i++) selected[i] = libraryEquipment.contains(labels[i]);
+        new AlertDialog.Builder(this).setTitle("器械 · 匹配任一项")
+                .setMultiChoiceItems(labels, selected, (d, i, on) -> selected[i] = on)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("不限", (d, w) -> {
+                    libraryEquipment.clear();
+                    applyLibrarySearch(search.getText().toString());
+                }).setPositiveButton("确定", (d, w) -> {
+                    libraryEquipment.clear();
+                    for (int i = 0; i < labels.length; i++) if (selected[i]) libraryEquipment.add(labels[i]);
+                    applyLibrarySearch(search.getText().toString());
+                }).show();
+    }
+
+    private void libraryFilters(EditText search, int count) {
+        String equipmentText = libraryEquipment.isEmpty() ? "不限" : libraryEquipment.size() == 1
+                ? libraryEquipment.iterator().next() : "已选 " + libraryEquipment.size() + " 项";
+        String[] levels = {"不限", "初级", "中级", "高级"};
+        content.addView(space(8));
+        content.addView(pair(button("器械 · " + equipmentText, libraryEquipment.isEmpty() ? SURFACE : GREEN_SOFT,
+                GREEN, v -> chooseLibraryEquipment(search)),
+                button("难度 · " + levels[libraryLevel], libraryLevel == 0 ? SURFACE : GREEN_SOFT, GREEN, v ->
+                        new AlertDialog.Builder(this).setTitle("选择难度")
+                                .setItems(levels, (d, i) -> {
+                                    libraryLevel = i;
+                                    applyLibrarySearch(search.getText().toString());
+                                }).show())));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        CheckBox video = new CheckBox(this);
+        video.setText("仅看视频");
+        video.setMinHeight(dp(48));
+        video.setTextSize(14);
+        video.setTextColor(INK);
+        video.setChecked(libraryVideo);
+        video.setOnCheckedChangeListener((v, checked) -> {
+            libraryVideo = checked;
+            applyLibrarySearch(search.getText().toString());
+        });
+        bar.addView(video);
+        TextView total = text(count + " 项", 14, Typeface.BOLD, GREEN);
+        total.setGravity(Gravity.CENTER);
+        bar.addView(total, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(button("重置", Color.TRANSPARENT, GREEN, v -> openLibrary()));
+        content.addView(bar);
+    }
+
     private void libraryActions() {
         List<String> choices = new ArrayList<>(Arrays.asList("新增动作", "我的动作", "我的动作组",
-                "待确认 " + pendingShares.size(), "旧库归档", "素材来源"));
+                "待确认 " + pendingShares.size()));
         if (canDeleteCategory(libraryFilter)) choices.add("删除当前分类");
         new AlertDialog.Builder(this).setTitle("动作库管理")
                 .setItems(choices.toArray(new String[0]), (dialog, index) -> {
@@ -2444,9 +2577,7 @@ public final class MainActivity extends Activity {
                         case 1: renderLibrary("我的动作"); break;
                         case 2: renderRoutines(); break;
                         case 3: renderLibrary("待确认"); break;
-                        case 4: librarySource = "旧库归档"; libraryQuery = ""; libraryVisibleLimit = 24; renderLibrary("全部"); break;
-                        case 5: showLibraryCredits(); break;
-                        case 6: confirmDeleteCategory(libraryFilter); break;
+                        case 4: confirmDeleteCategory(libraryFilter); break;
                     }
                 }).show();
     }
@@ -2460,31 +2591,34 @@ public final class MainActivity extends Activity {
         box.addView(externalLinkText("Workout Free Videos · CC0", "https://github.com/namnq/workout-free-videos", 15));
         box.addView(space(12));
         box.addView(text("双图示范在起点和终点之间切换。视频和图解来自不同作者，动作细节可能有差异。", 14, Typeface.NORMAL, MUTED));
-        new AlertDialog.Builder(this).setTitle("素材来源").setView(box).setPositiveButton("关闭", null).show();
+        new AlertDialog.Builder(this).setTitle("第三方声明").setView(box).setPositiveButton("关闭", null).show();
     }
 
     private void renderLibrary(String filter) {
         currentTab = "library";
         if (deletedCategories.contains(filter)) filter = "全部";
         if (!filter.equals(libraryFilter)) libraryVisibleLimit = 24;
-        if ("我的动作".equals(filter) || "已标心".equals(filter)) librarySource = "新动作库";
         libraryFilter = filter;
         clear();
-        content.addView(title("动作库", "旧库归档".equals(librarySource) ? "旧动作仅供查阅和沿用已保存的训练"
-                : "RepDB 图解 · Workout Free Videos 视频"));
+        content.addView(title("动作库", "按部位、器械和难度组合筛选"));
+        EditText search = new EditText(this);
+        search.setText(libraryQuery);
         content.addView(pair(button("分类 · " + libraryFilter, GREEN_SOFT, GREEN, v -> {
             String[] labels = libraryCategories().toArray(new String[0]);
             new AlertDialog.Builder(this).setTitle("选择分类").setItems(labels,
-                    (d, i) -> renderLibrary(labels[i])).show();
+                    (d, i) -> {
+                        libraryQuery = search.getText().toString().trim();
+                        libraryVisibleLimit = 24;
+                        renderLibrary(labels[i]);
+                    }).show();
         }), button("管理", SURFACE, GREEN, v -> libraryActions())));
         content.addView(space(10));
         if ("待确认".equals(filter)) {
             addPendingShares(content);
         } else {
-            EditText search = new EditText(this);
             search.setHint("搜索动作或器械");
+            search.setContentDescription("搜索动作或器械");
             search.setSingleLine(true);
-            search.setText(libraryQuery);
             search.setTextSize(15);
             search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
             search.setOnEditorActionListener((field, action, event) -> {
@@ -2498,32 +2632,27 @@ public final class MainActivity extends Activity {
             query.addView(space(8));
             query.addView(button("搜索", GREEN, Color.WHITE, v -> applyLibrarySearch(search.getText().toString())));
             content.addView(query);
-            if (!libraryQuery.isEmpty()) content.addView(button("清除搜索", SURFACE, GREEN, v -> applyLibrarySearch("")), fullButton());
             if (!exerciseReviews.loadError.isEmpty()) content.addView(noteBox(exerciseReviews.loadError, CORAL));
             if (!datasetLoadError.isEmpty()) content.addView(noteBox(datasetLoadError, CORAL));
             List<Exercise> matches = new ArrayList<>();
-            for (Exercise e : allExercises()) {
-                if (matchesLibraryFilter(e) && matchesLibraryQuery(e) && matchesSource(e)) matches.add(e);
+            Set<String> seenIds = new HashSet<>();
+            for (Exercise e : libraryExercises()) {
+                seenIds.add(e.id());
+                if (matchesLibraryFilter(e) && matchesLibraryQuery(e)) matches.add(e);
+            }
+            if ("已标心".equals(libraryFilter)) {
+                for (Exercise e : allExercises()) {
+                    if (favoriteIds.contains(e.id()) && seenIds.add(e.id())
+                            && matchesLibraryFilter(e) && matchesLibraryQuery(e)) {
+                        matches.add(e);
+                    }
+                }
             }
             List<String> available = new ArrayList<>(equipment);
             matches.sort(java.util.Comparator.comparingInt(e -> (favoriteIds.contains(e.id()) ? 0 : 8)
                     + (e.name().equals(libraryQuery) ? 0 : 4) + (e.hasAvailableEquipment(available) ? 0 : 2)
                     + (hasClip(e) ? 0 : 1)));
-            LinearLayout sources = new LinearLayout(this);
-            sources.setGravity(Gravity.CENTER_VERTICAL);
-            String[] sourceLabels = "旧库归档".equals(librarySource)
-                    ? new String[]{"新动作库", "旧库归档"} : new String[]{"新动作库", "视频示范"};
-            for (String label : sourceLabels) {
-                sources.addView(chip(label, label.equals(librarySource), v -> {
-                    librarySource = label;
-                    libraryVisibleLimit = 24;
-                    libraryQuery = search.getText().toString().trim();
-                    renderLibrary(libraryFilter);
-                }));
-            }
-            sources.addView(text(matches.size() + " 项", 13, Typeface.NORMAL, MUTED));
-            content.addView(space(8));
-            content.addView(sources);
+            libraryFilters(search, matches.size());
             if (matches.isEmpty()) content.addView(text("没有匹配的动作，试试其他分类或关键词。", 15, Typeface.NORMAL, MUTED));
             for (int i = 0; i < Math.min(libraryVisibleLimit, matches.size()); i++) {
                 Exercise e = matches.get(i);
@@ -2539,7 +2668,6 @@ public final class MainActivity extends Activity {
                 labels.addView(space(6));
                 labels.addView(text(equipmentLabel(e) + " · " + join(e.targetRegions()), 13, Typeface.NORMAL, MUTED));
                 if (hasClip(e)) labels.addView(text("▶ 视频", 12, Typeface.BOLD, GREEN));
-                else if (!isCurrent(e) && !isCustomExercise(e)) labels.addView(text("旧库", 12, Typeface.NORMAL, MUTED));
                 row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
                 row.setOnClickListener(v -> showExerciseDetail(e));
                 row.setOnLongClickListener(v -> { showExerciseActions(e); return true; });
@@ -2695,7 +2823,7 @@ public final class MainActivity extends Activity {
         Set<String> builtin = new HashSet<String>(Arrays.asList(
                 "背", "胸", "腿", "臀", "肩", "核心", "手臂", "有氧", "颈"));
         LinkedHashSet<String> result = new LinkedHashSet<String>();
-        for (Exercise exercise : allExercises()) {
+        for (Exercise exercise : libraryExercises()) {
             for (String region : exercise.targetRegions()) {
                 if (!builtin.contains(region) && !deletedCategories.contains(region)) {
                     result.add(region);
@@ -3124,6 +3252,11 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MEAL_CAMERA || requestCode == REQ_MEAL_ALBUM) {
+            if (mealAttachment != null) mealAttachment.finishPick(resultCode == RESULT_OK,
+                    data == null ? null : data.getData());
+            return;
+        }
         if (requestCode == REQ_UPDATE_INSTALL_PERMISSION) {
             if (getPackageManager().canRequestPackageInstalls() && pendingUpdateApk != null) {
                 launchUpdateInstaller(pendingUpdateApk);
@@ -3312,7 +3445,7 @@ public final class MainActivity extends Activity {
             root.put("recipes", recipesJson());
             root.put("routines", savedRoutines());
             root.put("favorites", new JSONArray(favoriteIds));
-            root.put("foodLogs", new JSONObject(foodLogsJson()));
+            root.put("foodLogs", new JSONObject(foodLogsJson(false)));
             OutputStream out = getContentResolver().openOutputStream(uri);
             try {
                 out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -3363,7 +3496,7 @@ public final class MainActivity extends Activity {
                 JSONObject root = new JSONObject(text);
                 array = root.optJSONArray("records");
                 recipeArray = root.optJSONArray("recipes");
-                if (root.has("foodLogs")) importedFood = decodeFoodLogs(root.getJSONObject("foodLogs"));
+                if (root.has("foodLogs")) importedFood = decodeFoodLogs(root.getJSONObject("foodLogs"), false);
                 if (root.has("routines") || root.has("favorites")) {
                     Map<String, Exercise> known = new HashMap<>();
                     for (Exercise e : allExercises()) known.put(e.id(), e);
@@ -3432,6 +3565,7 @@ public final class MainActivity extends Activity {
 
         // 当天的克数可能被手动修正，不能简单按条目重新累加或覆盖本机记录。
         int daysAdded = 0, daysKept = 0;
+        String beforeFoodSnapshot = foodLogsJson(true);
         if (importedFood != null) {
             for (Map.Entry<String, DayFoodLog> entry : importedFood.entrySet()) {
                 DayFoodLog local = foodLogs.get(entry.getKey());
@@ -3447,6 +3581,9 @@ public final class MainActivity extends Activity {
         if (added > 0 || recipesAdded > 0 || daysAdded > 0 || !importedFavorites.isEmpty()) {
             if (added > 0) {
                 Collections.sort(trainingRecords, (a, b) -> Long.compare(b.epochMillis, a.epochMillis));
+            }
+            if (daysAdded > 0 && !saveMealChange("", beforeFoodSnapshot)) {
+                daysAdded = 0;
             }
             saveState();
         }
@@ -3940,6 +4077,10 @@ public final class MainActivity extends Activity {
     }
 
     private boolean matchesLibraryFilter(Exercise exercise) {
+        if (libraryVideo && !hasClip(exercise)) return false;
+        if (libraryLevel > 0 && !LIBRARY_LEVELS[libraryLevel].equals(exercise.difficulty())) return false;
+        if (!libraryEquipment.isEmpty() && Collections.disjoint(libraryEquipment, exercise.equipment())
+                && Collections.disjoint(libraryEquipment, exercise.requiredEquipment())) return false;
         if ("全部".equals(libraryFilter)) {
             return true;
         }
@@ -3997,12 +4138,19 @@ public final class MainActivity extends Activity {
 
     private View mealsOnDay(String key, DayFoodLog log) {
         LinearLayout meals = card();
-        meals.setBackground(bg(Color.rgb(255, 241, 220), dp(16), LINE, 0));
-        meals.addView(text("饮食", 16, Typeface.BOLD, Color.rgb(110, 61, 30)));
-        for (FoodLogEntry entry : log.entries()) {
-            meals.addView(space(8));
-            meals.addView(text(mealLabel(entry), 16, Typeface.BOLD, INK));
-            meals.addView(text(entry.summary(), 13, Typeface.NORMAL, MUTED));
+        meals.setBackground(bg(MEAL_SURFACE, dp(16), LINE, 0));
+        meals.addView(text("饮食", 16, Typeface.BOLD, MEAL_TEXT));
+        if (log.kcal() > 0 && !log.entries().isEmpty()) {
+            meals.addView(text("已估算约 " + log.kcal() + " kcal"
+                    + (log.hasUnestimatedMeals() ? "（部分餐食）" : ""), 13, Typeface.BOLD, MEAL_TEXT));
+        }
+        for (int i = 0; i < log.entries().size(); i++) {
+            int index = i;
+            FoodLogEntry entry = log.entries().get(i);
+            meals.addView(space(10));
+            meals.addView(mealLine(entry, mealLabel(entry)));
+            meals.addView(space(6));
+            meals.addView(mealEntryActions(key, log, index, entry, SURFACE));
         }
         if (log.entries().isEmpty() && log.kcal() > 0) {
             meals.addView(text("已估算 " + log.kcal() + " kcal", 14, Typeface.NORMAL, INK));
@@ -4012,9 +4160,24 @@ public final class MainActivity extends Activity {
             if (log.grams(group) > 0) amounts.add(group.label() + " " + log.grams(group) + "g");
         }
         if (log.waterMl() > 0) amounts.add("饮水 " + log.waterMl() + " ml");
-        if (!amounts.isEmpty()) meals.addView(text(join(amounts), 14, Typeface.NORMAL, INK));
+        if (!amounts.isEmpty()) {
+            meals.addView(space(8));
+            meals.addView(text(join(amounts), 14, Typeface.NORMAL, INK));
+        }
+        View dayEstimate = dayEstimateButton(key, log, false);
+        if (dayEstimate != null) {
+            meals.addView(dayEstimate, fullButton());
+        }
         if (key.equals(todayKey())) meals.addView(button("查看今日饮食", SURFACE, GREEN, v -> renderFood()), fullButton());
         return meals;
+    }
+
+    private void renderRecordsPreservingScroll() {
+        final int scrollY = mainScrollView == null ? 0 : mainScrollView.getScrollY();
+        renderRecords();
+        if (mainScrollView != null) {
+            mainScrollView.post(() -> mainScrollView.scrollTo(0, scrollY));
+        }
     }
 
     private void renderRecords() {
@@ -4543,13 +4706,13 @@ public final class MainActivity extends Activity {
         LinearLayout safety = card();
         safety.addView(section("安全边界"));
         safety.addView(text("这里用于帮助推荐避开可能刺激的动作，不用于诊断或治疗。急性损伤、麻木、放射痛、胸闷、头晕或疼痛持续加重时，请先咨询医生或物理治疗师。", 14, Typeface.NORMAL, MUTED));
-        safety.addView(text("自动推荐会根据可用器械和伤痛设置筛选新库动作。", 14, Typeface.BOLD, GREEN));
+        safety.addView(text("自动推荐会根据可用器械和伤痛设置筛选动作。", 14, Typeface.BOLD, GREEN));
         content.addView(safety);
 
 
         LinearLayout backup = card();
         backup.addView(section("数据备份与迁移"));
-        backup.addView(text("备份包含训练、动作组、收藏、菜谱与每日饮食。导入时保留本机同日饮食和已有组合。自定义动作素材需单独保留。", 14, Typeface.NORMAL, MUTED));
+        backup.addView(text("备份包含训练、动作组、收藏、菜谱与每日饮食。导入时保留本机同日饮食和已有组合。餐食照片和自定义动作素材不随备份迁移。", 14, Typeface.NORMAL, MUTED));
         backup.addView(space(10));
         backup.addView(button("备份到文件（JSON，可导入）", BLUE, Color.WHITE, v -> startBackupExport()),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
@@ -4612,18 +4775,19 @@ public final class MainActivity extends Activity {
             watch.addView(text("需要 Android 14 及以上（系统内置健康连接）。当前系统版本不支持，其余功能不受影响。", 14, Typeface.NORMAL, MUTED));
         }
         content.addView(watch);
+        content.addView(button("关于时光屋 · 第三方声明", SURFACE, GREEN, v -> showLibraryCredits()), fullButton());
         renderBottomNav();
         scrollToTop();
     }
 
     private View appUpdateCard() {
         LinearLayout card = card();
-        card.addView(section("应用更新"));
+        card.addView(section("版本更新"));
         String version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (Exception ignored) { version = "未知"; }
-        card.addView(text("当前版本 " + version, 13, Typeface.NORMAL, MUTED));
-        card.addView(text("直接检查和下载新版，无需登录或访问令牌。", 12, Typeface.NORMAL, MUTED));
+        card.addView(text("时光屋 " + GitHubUpdatePolicy.displayVersion(version), 13, Typeface.NORMAL, MUTED));
+        card.addView(text("可直接下载更新，无需登录或访问令牌。", 12, Typeface.NORMAL, MUTED));
         githubUpdateStatusView = text(githubUpdateStatus, 13, Typeface.NORMAL, MUTED);
         card.addView(githubUpdateStatusView);
         card.addView(space(8));
@@ -4660,25 +4824,30 @@ public final class MainActivity extends Activity {
             return;
         }
         final long installedCode;
+        final String installedVersion;
         try {
-            installedCode = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            installedCode = info.getLongVersionCode();
+            installedVersion = GitHubUpdatePolicy.displayVersion(info.versionName);
         } catch (Exception ignored) {
             setGitHubUpdateStatus("无法读取当前版本，请重新打开应用后再试", false);
             return;
         }
-        setGitHubUpdateStatus("正在检查 GitHub 新版本…", true);
+        setGitHubUpdateStatus("正在检查更新…", true);
         renderSettings();
         githubUpdater.check(new GitHubUpdater.CheckCallback() {
             @Override public void onRelease(GitHubUpdater.Release release) {
                 if (isFinishing() || isDestroyed()) return;
                 if (!GitHubUpdatePolicy.isNewer(release.versionCode, installedCode)) {
-                    setGitHubUpdateStatus("当前已是最新版本；GitHub 版本 " + release.versionName, false);
+                    setGitHubUpdateStatus("当前已是最新版本", false);
                     if ("settings".equals(currentTab)) renderSettings();
                     return;
                 }
-                setGitHubUpdateStatus("发现新版本 " + release.versionName, false);
+                String version = GitHubUpdatePolicy.displayVersion(release.versionName);
+                boolean revision = version.equals(installedVersion);
+                setGitHubUpdateStatus(revision ? "发现新版本 · 修订更新" : "发现新版本 " + version, false);
                 if ("settings".equals(currentTab)) renderSettings();
-                new AlertDialog.Builder(MainActivity.this).setTitle("更新到 " + release.versionName)
+                new AlertDialog.Builder(MainActivity.this).setTitle(revision ? "时光屋 " + version + " 修订更新" : "更新到 " + version)
                         .setMessage("安装包约 " + (release.bytes / 1024 / 1024) + " MB。下载后会校验文件和签名，"
                                 + "再打开系统安装界面。覆盖安装会保留现有记录。")
                         .setNegativeButton("稍后", null)
@@ -4816,7 +4985,7 @@ public final class MainActivity extends Activity {
         ServiceFields(LinearLayout box, boolean web) {
             this.web = web;
             box.addView(space(14));
-            box.addView(section(web ? "联网菜谱与链接" : "日常推荐与识图"));
+            box.addView(section(web ? "联网查成品、菜谱与链接" : "日常推荐与识图"));
             picker = button("", GREEN_SOFT, GREEN, v -> choose());
             box.addView(picker, fullButton());
             endpoint = field(box, "HTTPS 接口地址", false);
@@ -4942,6 +5111,7 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, aiEnabled && !aiConfigured() && !webSearchConfigured() ?
                     "已保存，填写密钥后可使用 AI" : "已保存 AI 设置", Toast.LENGTH_SHORT).show();
             if ("settings".equals(currentTab)) renderSettings();
+            else if ("food".equals(currentTab) && !foodSubpage) renderFoodPreservingScroll();
         }));
         dialog.show();
     }
@@ -5038,6 +5208,10 @@ public final class MainActivity extends Activity {
     }
 
     private void renderFood() {
+        renderFood(false);
+    }
+
+    private void renderFood(boolean showLatest) {
         enterFoodPage(false);
         visibleDay = todayKey();
         clearRecommendation();
@@ -5045,11 +5219,15 @@ public final class MainActivity extends Activity {
         content.addView(title("饮食", new SimpleDateFormat("M 月 d 日  EEEE", Locale.CHINA).format(new Date())));
         LinearLayout today = card();
         today.setElevation(0);
-        today.setBackground(bg(Color.rgb(255, 241, 220), dp(20), LINE, 0));
-        today.addView(text("今天的餐食", 14, Typeface.BOLD, Color.rgb(119, 68, 35)));
+        today.setBackground(bg(MEAL_SURFACE, dp(20), LINE, 0));
+        today.addView(text("今天的餐食", 14, Typeface.BOLD, MEAL_TEXT));
         today.addView(space(6));
         today.addView(text(log.entries().isEmpty() ? "今天吃了什么？"
                 : "已记 " + log.entries().size() + " 笔", 24, Typeface.BOLD, INK));
+        if (log.kcal() > 0) {
+            today.addView(text("已估算约 " + log.kcal() + " kcal" + (log.hasUnestimatedMeals() ? "（部分餐食）" : ""),
+                    15, Typeface.BOLD, MEAL_TEXT));
+        }
         today.addView(space(14));
         today.addView(button("＋ 记一餐", GREEN, Color.WHITE, v -> showMealNote()), fullButton());
         today.addView(space(8));
@@ -5058,13 +5236,15 @@ public final class MainActivity extends Activity {
         content.addView(space(8));
         content.addView(button("下一餐吃什么  ·  菜谱库", GREEN_SOFT, GREEN, v -> renderMealIdeas()), fullButton());
         content.addView(space(12));
-        if (!log.entries().isEmpty()) {
-            content.addView(committedEntriesBlock(log));
+        View records = log.entries().isEmpty() ? null : committedEntriesBlock(log);
+        if (records != null) {
+            content.addView(records);
             content.addView(space(8));
         }
         content.addView(button("营养目标与饮水", SURFACE, GREEN, v -> renderFoodTargets()), fullButton());
         renderBottomNav();
         scrollToTop();
+        if (showLatest && records != null) records.post(() -> mainScrollView.scrollTo(0, records.getTop()));
     }
 
     private void renderFoodTargets() {
@@ -5082,7 +5262,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showMealNote() {
-        editMealNote(-1, null);
+        editMealNote(todayKey(), -1, null, null);
     }
 
     /** 最近一次加上按出现频次排的常吃项，同名只展示最近一笔。 */
@@ -5105,12 +5285,238 @@ public final class MainActivity extends Activity {
         return history.subList(0, Math.min(4, history.size()));
     }
 
-    private void editMealNote(int index, FoodLogEntry original) {
+    private MealAttachment mealAttachment;
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        if (mealAttachment != null) out.putBundle("mealDraft", mealAttachment.snapshot());
+        super.onSaveInstanceState(out);
+    }
+
+    private void restoreMealDraft(Bundle draft) {
+        if (draft == null) return;
+        String day = draft.getString("day");
+        if (day == null || day.isEmpty()) return;
+        int index = draft.getInt("index", -1);
+        if (index < 0 && !todayKey().equals(day)) return;
+        FoodLogEntry original = null;
+        if (index >= 0) {
+            DayFoodLog log = foodLogs.get(day);
+            if (log == null) return;
+            List<FoodLogEntry> entries = log.entries();
+            if (index >= entries.size() || entries.get(index).epochMillis() != draft.getLong("at")) return;
+            original = entries.get(index);
+        }
+        if ("records".equals(draft.getString("tab"))) renderRecords();
+        else renderFood();
+        editMealNote(day, index, original, draft);
+    }
+
+    private boolean mealPhotoExists(String id) {
+        if (!MealPhotoProvider.valid(id)) return false;
+        File file = MealPhotoProvider.photo(this, id);
+        return file.isFile() && file.length() > 0;
+    }
+
+    private boolean saveMealChange(String removedId, String rollbackSnapshot) {
+        if (localFoodLogsRevision != sharedFoodLogsRevision) {
+            loadFoodLogs(getSharedPreferences("fitness_state", MODE_PRIVATE).getString("foodLogs", "{}"));
+            Toast.makeText(this, "饮食记录已在其他窗口更新，已刷新最新数据", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        // Finish writing the replacement before removing a referenced file.
+        String meals = foodLogsJson(true);
+        if (meals != null && getSharedPreferences("fitness_state", MODE_PRIVATE).edit()
+                .putString("foodLogs", meals).commit()) {
+            sharedFoodLogsRevision++;
+            localFoodLogsRevision = sharedFoodLogsRevision;
+            if (removedId != null && !removedId.isEmpty()) deleteMealPhoto(removedId);
+            return true;
+        }
+        rollbackFoodLogs(rollbackSnapshot);
+        Toast.makeText(this, "饮食记录未能写入，请检查存储空间", Toast.LENGTH_LONG).show();
+        return false;
+    }
+
+    private void rollbackFoodLogs(String snapshot) {
+        if (snapshot == null) return;
+        try {
+            Map<String, DayFoodLog> restored = decodeFoodLogs(new JSONObject(snapshot), true);
+            foodLogs.clear();
+            foodLogs.putAll(restored);
+        } catch (Exception ignored) { }
+    }
+
+    private FoodLogEntry findMealByTimestampAndLabel(long at, String label) {
+        if (at <= 0 || label == null || label.isEmpty()) return null;
+        for (DayFoodLog day : foodLogs.values()) {
+            for (FoodLogEntry entry : day.entries()) {
+                if (entry.epochMillis() == at && label.equals(entry.label())) return entry;
+            }
+        }
+        return null;
+    }
+
+    private void deleteMealPhoto(String id) {
+        if (MealPhotoProvider.valid(id)) MealPhotoProvider.photo(this, id).delete();
+    }
+
+    private ImageView mealImage(String id, int size) {
+        ImageView image = new ImageView(this);
+        image.setContentDescription("查看餐食照片");
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(bg(GREEN_SOFT, dp(10), LINE, 0));
+        image.setClipToOutline(true);
+        File file = MealPhotoProvider.photo(this, id);
+        MealPhotoProvider.thumbnail(image, file);
+        image.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        image.setOnClickListener(v -> {
+            ImageView full = new ImageView(this);
+            full.setAdjustViewBounds(true);
+            full.setImageBitmap(BitmapFactory.decodeFile(file.getPath()));
+            new AlertDialog.Builder(this).setView(full).setPositiveButton("关闭", null).show();
+        });
+        return image;
+    }
+
+    private final class MealAttachment {
+        final LinearLayout panel = new LinearLayout(MainActivity.this);
+        final EditText input;
+        final String[] slot;
+        final String original;
+        final Bundle draft;
+        final Set<String> tempPhotos = new LinkedHashSet<>();
+        String id;
+        boolean saved;
+
+        MealAttachment(String dayKey, int index, FoodLogEntry entry, EditText input, String[] slot, Bundle state) {
+            this.input = input;
+            this.slot = slot;
+            original = entry == null ? "" : entry.photo();
+            draft = state == null ? new Bundle() : state;
+            draft.putString("day", dayKey);
+            draft.putString("tab", currentTab);
+            draft.putInt("index", index);
+            if (entry != null) draft.putLong("at", entry.epochMillis());
+            String restoredId = draft.getString("photo", original);
+            if (!restoredId.isEmpty() && !mealPhotoExists(restoredId)) {
+                restoredId = mealPhotoExists(original) ? original : "";
+                Toast.makeText(MainActivity.this, "未保存的临时照片已失效，已恢复原照片，如需更换请重新选图",
+                        Toast.LENGTH_LONG).show();
+            }
+            id = restoredId;
+            if (!id.isEmpty() && !id.equals(original)) tempPhotos.add(id);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            refresh();
+        }
+
+        Bundle snapshot() {
+            draft.putString("photo", id);
+            draft.putString("slot", slot[0]);
+            draft.putString("label", input.getText().toString());
+            return new Bundle(draft);
+        }
+
+        void refresh() {
+            panel.removeAllViews();
+            if (!id.isEmpty()) {
+                LinearLayout preview = new LinearLayout(MainActivity.this);
+                preview.setGravity(Gravity.CENTER_VERTICAL);
+                preview.addView(mealImage(id, 76));
+                preview.addView(space(12));
+                preview.addView(button("移除照片", BG, INK, v -> change("")));
+                panel.addView(preview);
+                panel.addView(space(8));
+            }
+            panel.addView(pair(button(id.isEmpty() ? "拍照" : "重拍", GREEN_SOFT, GREEN, v -> pick(true)),
+                    button(id.isEmpty() ? "从相册选" : "更换照片", GREEN_SOFT, GREEN, v -> pick(false))));
+            panel.addView(space(6));
+            panel.addView(text("照片先保存在本机，无需立即估算，记完后可整天合并 AI 估算。", 12, Typeface.NORMAL, MEAL_TEXT));
+        }
+
+        void change(String next) {
+            if (!id.isEmpty() && !id.equals(original)) tempPhotos.add(id);
+            id = next;
+            if (!id.isEmpty() && !id.equals(original)) tempPhotos.add(id);
+            draft.putString("photo", id);
+            refresh();
+        }
+
+        void close() {
+            if (!isChangingConfigurations()) {
+                for (String temp : tempPhotos) {
+                    if (temp.equals(original)) continue;
+                    if (saved && temp.equals(id)) continue;
+                    deleteMealPhoto(temp);
+                }
+            }
+            if (mealAttachment == this) mealAttachment = null;
+        }
+
+        void pick(boolean camera) {
+            try {
+                if (camera) {
+                    String token = MealPhotoProvider.newId();
+                    if (!MealPhotoProvider.capture(MainActivity.this, token).createNewFile()) throw new java.io.IOException();
+                    draft.putString("camera", token);
+                    Uri output = MealPhotoProvider.captureUri(token);
+                    Intent intent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                    intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, output);
+                    intent.setClipData(android.content.ClipData.newRawUri("餐食照片", output));
+                    intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(intent, REQ_MEAL_CAMERA);
+                } else {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(intent, REQ_MEAL_ALBUM);
+                }
+            } catch (Exception unavailable) {
+                finishPick(false, null);
+                Toast.makeText(MainActivity.this, camera ? "无法打开相机，可从相册选图" : "无法打开相册", Toast.LENGTH_SHORT).show();
+            }
+        }
+
+        void finishPick(boolean ok, Uri uri) {
+            String token = draft.getString("camera");
+            draft.remove("camera");
+            File camera = token == null ? null : MealPhotoProvider.capture(MainActivity.this, token);
+            if (token != null) revokeUriPermission(MealPhotoProvider.captureUri(token),
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!ok) {
+                if (camera != null) camera.delete();
+                return;
+            }
+            AlertDialog busy = showBusy("正在处理照片…");
+            new Thread(() -> {
+                String output = "";
+                try {
+                    output = MealPhotoProvider.save(getApplicationContext(), uri, camera);
+                } catch (Exception ignored) {
+                    // Keep the previous selection if decoding or disk write failed.
+                } finally {
+                    if (camera != null) camera.delete();
+                }
+                final String result = output;
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing() || mealAttachment != this) {
+                        deleteMealPhoto(result);
+                        return;
+                    }
+                    busy.dismiss();
+                    if (!result.isEmpty()) change(result);
+                    else Toast.makeText(MainActivity.this, "照片读取失败，请换一张重试", Toast.LENGTH_LONG).show();
+                });
+            }).start();
+        }
+    }
+
+    private void editMealNote(String dayKey, int index, FoodLogEntry original, Bundle restored) {
         final boolean editing = original != null;
+        final String targetDay = dayKey == null || dayKey.isEmpty() ? todayKey() : dayKey;
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(16), dp(12), dp(16), dp(8));
         String initial = editing && !original.mealSlot().isEmpty() ? original.mealSlot() : currentMealSlot();
+        if (restored != null) initial = restored.getString("slot", initial);
         final String[] slot = {initial};
         LinearLayout slots = new LinearLayout(this);
         final List<Button> choices = new ArrayList<>();
@@ -5135,7 +5541,7 @@ public final class MainActivity extends Activity {
         form.addView(space(12));
         EditText input = new EditText(this);
         input.setContentDescription("食物名称");
-        input.setHint("例如  番茄鸡蛋面、酸奶");
+        input.setHint("食物名称或份量（选填）");
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         input.setTextSize(16);
@@ -5143,14 +5549,28 @@ public final class MainActivity extends Activity {
         input.setBackground(bg(SURFACE, dp(12), LINE, dp(1)));
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setMinHeight(dp(50));
-        if (editing) input.setText(original.label());
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
+        if (editing && !MealPhotoEstimate.UNNAMED.equals(original.label())) input.setText(original.label());
+        if (restored != null) input.setText(restored.getString("label", ""));
         input.setSelection(input.getText().length());
         form.addView(input, matchWrap());
         form.addView(space(8));
+        MealAttachment attachment = new MealAttachment(targetDay, index, original, input, slot, restored);
+        mealAttachment = attachment;
+        form.addView(attachment.panel);
         final FoodLogEntry[] source = {original};
+        boolean lostCopiedSource = false;
+        if (!editing && restored != null && restored.containsKey("sourceAt")) {
+            FoodLogEntry recovered = findMealByTimestampAndLabel(
+                    restored.getLong("sourceAt", 0L), restored.getString("sourceLabel", ""));
+            if (recovered != null) source[0] = recovered;
+            else lostCopiedSource = true;
+        }
         TextView hint = text(editing && original.hasNutrition()
-                ? "更换食物名称后，将移除这笔原有的营养估算。"
-                : "只记食物名称，不需要填写营养档案。", 13, Typeface.NORMAL, MUTED);
+                ? "更改名称或照片会清除原 AI 估算，可在当日重新合并估算。"
+                : lostCopiedSource
+                        ? "原餐营养来源未能恢复，将仅按文字保存。"
+                        : "可只写名称和份量，如「纯牛奶 250 ml」，也可只拍照片。", 13, Typeface.NORMAL, MUTED);
         form.addView(hint);
         if (!editing) {
             List<FoodLogEntry> shortcuts = mealShortcuts();
@@ -5160,9 +5580,11 @@ public final class MainActivity extends Activity {
                 Button fill = button((i == 0 ? "复制上一餐  ·  " : "常吃  ·  ") + shortcut.label(),
                         GREEN_SOFT, GREEN, v -> {
                             source[0] = shortcut;
+                            attachment.draft.putLong("sourceAt", shortcut.epochMillis());
+                            attachment.draft.putString("sourceLabel", shortcut.label());
                             input.setText(shortcut.label());
                             input.setSelection(input.getText().length());
-                            hint.setText(shortcut.hasNutrition() ? "名称不变时保留原餐的份量与营养估算。"
+                            hint.setText(shortcut.hasNutrition() ? "不改名称、不加照片时保留原餐的营养估算。"
                                     : "可修改名称和餐次，确认后才记入。");
                         });
                 fill.setMaxLines(2);
@@ -5172,37 +5594,69 @@ public final class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
+        String dialogTitle = editing
+                ? ("修改餐食" + (todayKey().equals(targetDay) ? "" : " · " + targetDay))
+                : "记一餐";
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(editing ? "编辑餐食" : "记一餐")
+                .setTitle(dialogTitle)
                 .setView(scroll)
                 .setNegativeButton("取消", null)
                 .setPositiveButton(editing ? "保存修改" : "记下这餐", null)
                 .create();
+        dialog.setOnDismissListener(d -> attachment.close());
         dialog.show();
         Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         save.setOnClickListener(v -> {
-            String name = input.getText().toString().trim();
-            if (name.isEmpty() || name.length() > 500) {
-                input.setError("请输入 1 至 500 个字的食物名称");
+            if (!attachment.id.isEmpty() && !mealPhotoExists(attachment.id)) {
+                attachment.id = mealPhotoExists(attachment.original) ? attachment.original : "";
+                attachment.draft.putString("photo", attachment.id);
+                attachment.refresh();
+                Toast.makeText(this, "所选照片文件已失效，请重新拍照或选图", Toast.LENGTH_LONG).show();
                 return;
             }
-            DayFoodLog log = todayLog();
+            String name = input.getText().toString().trim();
+            if (name.isEmpty() && !attachment.id.isEmpty()) name = MealPhotoEstimate.UNNAMED;
+            if (name.isEmpty() || name.length() > 500) {
+                input.setError("请输入食物名称或添加照片");
+                return;
+            }
+            String beforeSnapshot = foodLogsJson(true);
             if (editing) {
-                if (!log.edit(index, original, slot[0], name)) {
+                DayFoodLog log = foodLogs.get(targetDay);
+                if (log == null || !log.edit(index, original, slot[0], name, attachment.id)) {
                     dialog.dismiss();
-                    Toast.makeText(this, "记录或日期已变化，请重新选择", Toast.LENGTH_SHORT).show();
-                    renderFood();
+                    Toast.makeText(this, "记录已变化，请重新选择", Toast.LENGTH_SHORT).show();
+                    refreshMealView();
                     return;
                 }
             } else {
+                if (!todayKey().equals(targetDay)) {
+                    dialog.dismiss();
+                    Toast.makeText(this, "日期已变化，请重新记餐", Toast.LENGTH_LONG).show();
+                    renderFood();
+                    return;
+                }
+                DayFoodLog log = todayLog();
                 long now = System.currentTimeMillis();
-                log.record(source[0] != null && name.equals(source[0].label())
+                FoodLogEntry next = attachment.id.isEmpty() && source[0] != null && name.equals(source[0].label())
                         ? source[0].copyForMeal(slot[0], now)
-                        : FoodLogEntry.note(slot[0], name, now));
+                        : FoodLogEntry.note(slot[0], name, now).withPhoto(attachment.id);
+                if (!log.record(next)) {
+                    Toast.makeText(this, "今天已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
             }
-            saveState();
+            if (!saveMealChange(attachment.original.equals(attachment.id) ? "" : attachment.original, beforeSnapshot)) {
+                refreshMealView();
+                return;
+            }
+            attachment.saved = true;
             dialog.dismiss();
-            renderFood();
+            if ("records".equals(currentTab)) renderRecordsPreservingScroll();
+            else if (editing) renderFoodPreservingScroll();
+            else if (!attachment.id.isEmpty()) renderFood(true);
+            else renderFood();
         });
         input.setOnEditorActionListener((v, action, event) ->
                 action == EditorInfo.IME_ACTION_DONE && save.performClick());
@@ -7455,12 +7909,6 @@ public final class MainActivity extends Activity {
         return result;
     }
 
-    private boolean matchesSource(Exercise e) {
-        if ("视频示范".equals(librarySource)) return hasClip(e);
-        if ("旧库归档".equals(librarySource)) return !isCurrent(e) && !isCustomExercise(e);
-        return isCurrent(e) || isCustomExercise(e) || "已标心".equals(libraryFilter);
-    }
-
     // Manual choices and saved legacy routines still pass the same local pain/equipment gates.
     private Set<String> allowedForSession(List<WorkoutItem> items) {
         List<Exercise> selected = new ArrayList<>();
@@ -7793,8 +8241,10 @@ public final class MainActivity extends Activity {
         editor.putString("assessment", assessmentJson());
         editor.putString("program", programJson());
         editor.putString("nutritionProfile", nutritionProfileJson());
-        String meals = foodLogsJson();
-        if (meals != null) editor.putString("foodLogs", meals);
+        if (localFoodLogsRevision == sharedFoodLogsRevision) {
+            String meals = foodLogsJson(true);
+            if (meals != null) editor.putString("foodLogs", meals);
+        }
         editor.apply();
     }
 
@@ -8081,7 +8531,7 @@ public final class MainActivity extends Activity {
         pagodaTargets = PagodaTargets.forEnergy(energyPlan.targetKcal());
     }
 
-    private String foodLogsJson() {
+    private String foodLogsJson(boolean local) {
         try {
             JSONObject root = new JSONObject();
             for (Map.Entry<String, DayFoodLog> entry : foodLogs.entrySet()) {
@@ -8109,6 +8559,8 @@ public final class MainActivity extends Activity {
                     JSONObject item = new JSONObject();
                     item.put("label", logged.label());
                     item.put("slot", logged.mealSlot());
+                    if (local && !logged.photo().isEmpty()) item.put("photo", logged.photo());
+                    if (!logged.estimateBasis().isEmpty()) item.put("estimateBasis", logged.estimateBasis());
                     if (logged.hasNutrition()) {
                         item.put("kcal", logged.kcal());
                         item.put("protein", logged.protein());
@@ -8135,9 +8587,10 @@ public final class MainActivity extends Activity {
     private void loadFoodLogs(String raw) {
         try {
             Map<String, DayFoodLog> restored = decodeFoodLogs(new JSONObject(
-                    raw == null || raw.isEmpty() ? "{}" : raw));
+                    raw == null || raw.isEmpty() ? "{}" : raw), true);
             foodLogs.clear();
             foodLogs.putAll(restored);
+            localFoodLogsRevision = sharedFoodLogsRevision;
         } catch (Exception invalid) {
             // 非法存档不应覆盖当前记录，也不应被常规保存操作静默抹去。
             getSharedPreferences("fitness_state", MODE_PRIVATE).edit()
@@ -8146,7 +8599,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private Map<String, DayFoodLog> decodeFoodLogs(JSONObject root) throws org.json.JSONException {
+    private Map<String, DayFoodLog> decodeFoodLogs(JSONObject root, boolean local) throws org.json.JSONException {
         Map<String, DayFoodLog> decoded = new HashMap<>();
         Iterator<String> keys = root.keys();
         while (keys.hasNext()) {
@@ -8184,10 +8637,13 @@ public final class MainActivity extends Activity {
                             }
                         }
                     }
+                    String photo = local ? item.optString("photo") : "";
+                    if (!MealPhotoProvider.valid(photo) || !MealPhotoProvider.photo(this, photo).isFile()) photo = "";
                     log.restoreEntry(new FoodLogEntry(item.getString("label"),
                             item.optInt("kcal", 0), item.optInt("protein", 0),
                             item.optInt("fiber", 0), itemGrams, item.optString("recipe"),
-                            item.optLong("at", 0L), item.optString("slot", "")));
+                            item.optLong("at", 0L), item.optString("slot", ""), photo,
+                            item.optString("estimateBasis")));
                 }
             }
             if (log.hasRecords()) decoded.put(key, log);
@@ -9033,13 +9489,15 @@ public final class MainActivity extends Activity {
             row.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
             final int step = group.stepGrams();
             Button minus = button("−", Color.rgb(236, 240, 234), INK, v -> {
+                String before = foodLogsJson(true);
                 todayLog().addGrams(group, -step);
-                saveState();
+                saveMealChange("", before);
                 renderFoodPreservingScroll();
             });
             Button plus = button("+" + step, GREEN_SOFT, GREEN, v -> {
+                String before = foodLogsJson(true);
                 todayLog().addGrams(group, step);
-                saveState();
+                saveMealChange("", before);
                 renderFoodPreservingScroll();
             });
             row.addView(minus, new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -9066,14 +9524,16 @@ public final class MainActivity extends Activity {
         waterRow.addView(waterAmount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         waterRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         waterRow.addView(button("−250", Color.rgb(236, 240, 234), INK, v -> {
+            String before = foodLogsJson(true);
             todayLog().addWaterMl(-250);
-            saveState();
+            saveMealChange("", before);
             renderFoodPreservingScroll();
         }), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
         waterRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
         waterRow.addView(button("+250", Color.rgb(224, 238, 248), BLUE, v -> {
+            String before = foodLogsJson(true);
             todayLog().addWaterMl(250);
-            saveState();
+            saveMealChange("", before);
             renderFoodPreservingScroll();
         }), new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
         details.addView(waterRow);
@@ -9140,8 +9600,9 @@ public final class MainActivity extends Activity {
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("设为", (d, w) -> {
+                    String before = foodLogsJson(true);
                     todayLog().setWaterMl(parseIntField(input, current));
-                    saveState();
+                    saveMealChange("", before);
                     renderFoodPreservingScroll();
                 })
                 .show();
@@ -9156,11 +9617,553 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private View mealLine(FoodLogEntry entry, String label) {
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        if (!entry.photo().isEmpty()) {
+            line.addView(mealImage(entry.photo(), 62));
+            line.addView(space(10));
+        }
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(text(label, 16, Typeface.BOLD, INK));
+        if (entry.estimateBasis().isEmpty()) {
+            body.addView(text(entry.summary(), 13, Typeface.NORMAL, MEAL_TEXT));
+        } else {
+            body.addView(text(entry.summary() + " · 明细 ›", 14, Typeface.BOLD, BLUE));
+            body.setMinimumHeight(dp(48));
+            body.setGravity(Gravity.CENTER_VERTICAL);
+            body.setOnClickListener(v -> showMealDetails(entry.summary(), entry.estimateBasis(), null));
+        }
+        line.addView(body, new LinearLayout.LayoutParams(0, -2, 1));
+        return line;
+    }
+
+    private View mealEntryActions(String dayKey, DayFoodLog log, int index, FoodLogEntry entry, int editBg) {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.addView(button("修改", editBg, GREEN, v -> editMealNote(dayKey, index, entry, null)),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+        actions.addView(button("删除", Color.rgb(248, 235, 232), CORAL,
+                v -> confirmDeleteFoodEntry(dayKey, log, index, entry)),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return actions;
+    }
+
+    private View dayEstimateButton(String dayKey, DayFoodLog log, boolean todayCard) {
+        int estimable = log.estimableCount();
+        if (estimable == 0) return null;
+        int unestimated = log.unestimatedCount();
+        boolean reestimate = unestimated == 0;
+        String scope = todayCard ? "今日" : "当日";
+        String label = reestimate
+                ? "重新 AI 估算" + scope + "餐食（" + estimable + " 笔）"
+                : (unestimated == estimable
+                        ? "AI 估算" + scope + "餐食（" + unestimated + " 笔）"
+                        : "AI 估算未估算餐食（" + unestimated + " 笔）");
+        int bgColor = reestimate ? GREEN_SOFT : GREEN;
+        int textColor = reestimate ? GREEN : Color.WHITE;
+        return button(label, bgColor, textColor, v -> requestDayEstimate(dayKey, log, reestimate, !todayCard));
+    }
+
+    private void refreshMealView() {
+        if ("records".equals(currentTab)) renderRecordsPreservingScroll();
+        else if ("food".equals(currentTab)) renderFoodPreservingScroll();
+        else if ("today".equals(currentTab)) renderToday();
+    }
+
+    private String mealDisclosure() {
+        return "点估算会把描述和所选照片发给" + (aiConfigured() ? generalAi.service.label : "日常模型") + "。"
+                + (webSearchConfigured() ? "需要查标签时，仅将商品信息发给" + webAi.service.label + "联网查询。"
+                        : "未配置联网服务，仅读取照片标签或按份量估算。");
+    }
+
+    private void showMealDetails(String title, String detail, Runnable accept) {
+        android.text.SpannableStringBuilder message = new android.text.SpannableStringBuilder();
+        for (String line : detail.split("\n")) {
+            String url = line.startsWith("来源　") ? line.substring(3) : "";
+            String host = AiAnswer.host(url);
+            if (host.isEmpty()) message.append(line);
+            else {
+                int start = message.length();
+                message.append("查看产品来源 · ").append(host);
+                message.setSpan(new android.text.style.URLSpan(url), start, message.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            message.append("\n");
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle(title).setMessage(message);
+        if (accept == null) builder.setPositiveButton("关闭", null);
+        else builder.setNegativeButton("取消", null).setPositiveButton("确认", (d, w) -> accept.run());
+        TextView body = builder.show().findViewById(android.R.id.message);
+        if (body != null) body.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+    }
+
+    private void estimateMeal(String description, byte[] image, String mime,
+            java.util.function.Consumer<MealPhotoEstimate> accept, Runnable edit) {
+        if (image == null && !MealPhotoEstimate.hasPortion(description)) {
+            showEstimateError(MealPhotoEstimate.INCOMPLETE, edit);
+            return;
+        }
+        if (!aiConfigured()) {
+            showAiConfigRequired();
+            return;
+        }
+        AlertDialog busy = showBusy("正在识别份量并核对成品标签…");
+        busy.setCancelable(true);
+        List<AiImage> images = image != null && image.length > 0
+                ? Collections.singletonList(new AiImage("", image, mime))
+                : Collections.<AiImage>emptyList();
+        generateMealAi(MealPhotoEstimate.prompt(description, image != null), images, new GeminiClient.Callback() {
+            private boolean active() { return !isFinishing() && !isDestroyed() && busy.isShowing(); }
+
+            @Override public void onResult(String raw) {
+                if (!active()) return;
+                MealPhotoEstimate.Recognition meal;
+                try {
+                    meal = new MealPhotoEstimate.Recognition(raw, description, image != null);
+                } catch (MealPhotoEstimate.IncompleteException incomplete) {
+                    onError(MealPhotoEstimate.INCOMPLETE);
+                    return;
+                } catch (org.json.JSONException invalid) {
+                    onError(MealPhotoEstimate.FORMAT_ERROR);
+                    return;
+                }
+                if (meal.queries.isEmpty() || !webSearchConfigured()) {
+                    finishMeal(meal, null, "未配置联网服务");
+                    return;
+                }
+                generateMealWebSearch(meal.searchPrompt(), new GeminiClient.Callback() {
+                    @Override public void onAnswer(AiAnswer answer) { finishMeal(meal, answer, ""); }
+                    @Override public void onResult(String raw) { onAnswer(new AiAnswer(raw)); }
+                    @Override public void onError(String error) { finishMeal(meal, null, "联网查询失败"); }
+                });
+            }
+
+            private void finishMeal(MealPhotoEstimate.Recognition meal, AiAnswer web, String unavailable) {
+                if (!active()) return;
+                MealPhotoEstimate result;
+                try {
+                    result = new MealPhotoEstimate(meal, web, unavailable);
+                } catch (MealPhotoEstimate.IncompleteException incomplete) {
+                    onError(MealPhotoEstimate.INCOMPLETE);
+                    return;
+                } catch (org.json.JSONException | IllegalArgumentException invalid) {
+                    onError(MealPhotoEstimate.FORMAT_ERROR);
+                    return;
+                }
+                busy.dismiss();
+                accept.accept(result);
+            }
+
+            @Override public void onError(String message) {
+                if (!active()) return;
+                busy.dismiss();
+                showEstimateError(message, edit);
+            }
+        });
+    }
+
+    private void showAiConfigRequired() {
+        new AlertDialog.Builder(this).setTitle("设置餐食估算")
+                .setMessage("请开启 AI 并配置日常模型。照片识别需支持图片，查询成品标签需配置联网服务。")
+                .setNegativeButton("以后再说", null)
+                .setPositiveButton("去设置", (d, w) -> showAiSettings()).show();
+    }
+
+    private void showEstimateError(String message, Runnable edit) {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("未更改这餐")
+                .setMessage(message).setNegativeButton("关闭", null);
+        if (edit != null) dialog.setPositiveButton("去修改", (d, w) -> edit.run());
+        if (!MealPhotoEstimate.INCOMPLETE.equals(message)) {
+            dialog.setNeutralButton("AI 设置", (d, w) -> showAiSettings());
+        }
+        dialog.show();
+    }
+
+    private static final class DayMealTarget {
+        final int id;
+        final int index;
+        final FoodLogEntry entry;
+        final boolean hasPhoto;
+
+        DayMealTarget(int id, int index, FoodLogEntry entry, boolean hasPhoto) {
+            this.id = id;
+            this.index = index;
+            this.entry = entry;
+            this.hasPhoto = hasPhoto;
+        }
+    }
+
+    private void requestDayEstimate(String dayKey, DayFoodLog log, boolean includeEstimated, boolean confirmBeforeSend) {
+        if (log != foodLogs.get(dayKey)) {
+            refreshMealView();
+            return;
+        }
+        List<DayMealTarget> ready = new ArrayList<>();
+        List<DayMealTarget> missingPortion = new ArrayList<>();
+        List<DayMealTarget> missingPhoto = new ArrayList<>();
+        List<FoodLogEntry> entries = log.entries();
+        for (int i = 0; i < entries.size(); i++) {
+            FoodLogEntry entry = entries.get(i);
+            if (!entry.canEstimate()) continue;
+            if (!includeEstimated && entry.hasNutrition()) continue;
+            boolean hasPhoto = !entry.photo().isEmpty();
+            if (hasPhoto) {
+                File photoFile = MealPhotoProvider.photo(this, entry.photo());
+                if (!photoFile.isFile() || photoFile.length() == 0) {
+                    missingPhoto.add(new DayMealTarget(0, i, entry, true));
+                } else {
+                    ready.add(new DayMealTarget(ready.size() + 1, i, entry, true));
+                }
+            } else if (MealPhotoEstimate.hasPortion(entry.label())) {
+                ready.add(new DayMealTarget(ready.size() + 1, i, entry, false));
+            } else {
+                missingPortion.add(new DayMealTarget(0, i, entry, false));
+            }
+        }
+        if (ready.isEmpty()) {
+            DayMealTarget first = !missingPhoto.isEmpty() ? missingPhoto.get(0)
+                    : (!missingPortion.isEmpty() ? missingPortion.get(0) : null);
+            if (first == null) {
+                refreshMealView();
+                return;
+            }
+            StringBuilder msg = new StringBuilder();
+            if (!missingPortion.isEmpty()) {
+                msg.append("以下餐食缺少份量或照片，请点对应餐食的「修改」补充（如「纯牛奶 250ml」「白饼 1张」「烤羊腿 150g」）或补拍照片后再估算：\n");
+                for (DayMealTarget item : missingPortion) {
+                    msg.append("· ").append(mealLabel(item.entry)).append("\n");
+                }
+            }
+            if (!missingPhoto.isEmpty()) {
+                if (msg.length() > 0) msg.append("\n");
+                msg.append("以下餐食的照片无法读取，请点「修改」重新选图：\n");
+                for (DayMealTarget item : missingPhoto) {
+                    msg.append("· ").append(mealLabel(item.entry)).append("\n");
+                }
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("需要补充份量或照片")
+                    .setMessage(msg.toString().trim())
+                    .setNegativeButton("关闭", null)
+                    .setPositiveButton("去修改", (d, w) -> editMealNote(dayKey, first.index, first.entry, null))
+                    .show();
+            return;
+        }
+        if (!aiConfigured()) {
+            showAiConfigRequired();
+            return;
+        }
+        int skippedCount = missingPortion.size() + missingPhoto.size();
+        if (confirmBeforeSend || includeEstimated) {
+            String title = includeEstimated
+                    ? "重新估算这 " + ready.size() + " 笔餐食？"
+                    : "合并 AI 估算 " + ready.size() + " 笔餐食";
+            StringBuilder msg = new StringBuilder(mealDisclosure());
+            if (includeEstimated) {
+                msg.append("\n\n确认后会用新结果替换这 ").append(ready.size()).append(" 笔餐食的热量与宝塔克数。");
+            }
+            if (skippedCount > 0) {
+                msg.append("\n\n另有 ").append(skippedCount).append(" 笔缺少份量或照片，本次会先跳过。");
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(msg.toString())
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton(includeEstimated ? "重新估算" : "开始估算",
+                            (d, w) -> runDayEstimate(dayKey, log, ready, missingPortion, missingPhoto))
+                    .show();
+        } else {
+            runDayEstimate(dayKey, log, ready, missingPortion, missingPhoto);
+        }
+    }
+
+    private byte[] compactPhotoBytes(File file, boolean shrink) throws java.io.IOException {
+        if (!shrink) {
+            try (FileInputStream stream = new FileInputStream(file)) {
+                byte[] data = readAllBytes(stream);
+                if (data.length == 0) throw new java.io.IOException("Empty photo");
+                return data;
+            }
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), bounds);
+        int longest = Math.max(bounds.outWidth, bounds.outHeight);
+        BitmapFactory.Options decode = new BitmapFactory.Options();
+        int sample = 1;
+        while (longest / sample > 1024) sample *= 2;
+        decode.inSampleSize = sample;
+        Bitmap bmp = BitmapFactory.decodeFile(file.getPath(), decode);
+        if (bmp == null) throw new java.io.IOException("Decode failed");
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!bmp.compress(Bitmap.CompressFormat.JPEG, 78, out) || out.size() == 0) {
+                throw new java.io.IOException("Compress failed");
+            }
+            return out.toByteArray();
+        } finally {
+            bmp.recycle();
+        }
+    }
+
+    private void runDayEstimate(String dayKey, DayFoodLog log, List<DayMealTarget> ready,
+            List<DayMealTarget> missingPortion, List<DayMealTarget> missingPhoto) {
+        AlertDialog busy = showBusy(ready.size() == 1
+                ? "正在识别份量并核对成品标签…"
+                : "正在合并估算 " + ready.size() + " 笔餐食…");
+        busy.setCancelable(true);
+        android.content.Context appContext = getApplicationContext();
+        new Thread(() -> {
+            long totalPhotoBytes = 0;
+            for (DayMealTarget item : ready) {
+                if (item.hasPhoto) totalPhotoBytes += MealPhotoProvider.photo(appContext, item.entry.photo()).length();
+            }
+            boolean shrink = totalPhotoBytes > 6L * 1024 * 1024;
+            List<DayMealTarget> loaded = new ArrayList<>();
+            List<DayMealTarget> photoFailed = new ArrayList<>(missingPhoto);
+            Map<Integer, byte[]> loadedPhotos = new LinkedHashMap<>();
+            for (DayMealTarget item : ready) {
+                if (!item.hasPhoto) {
+                    loaded.add(new DayMealTarget(loaded.size() + 1, item.index, item.entry, false));
+                    continue;
+                }
+                try {
+                    byte[] bytes = compactPhotoBytes(MealPhotoProvider.photo(appContext, item.entry.photo()), shrink);
+                    int nextId = loaded.size() + 1;
+                    loaded.add(new DayMealTarget(nextId, item.index, item.entry, true));
+                    loadedPhotos.put(nextId, bytes);
+                } catch (Exception broken) {
+                    photoFailed.add(item);
+                }
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !busy.isShowing()) return;
+                if (loaded.isEmpty()) {
+                    busy.dismiss();
+                    DayMealTarget first = photoFailed.isEmpty() ? null : photoFailed.get(0);
+                    showEstimateError("照片无法读取，请点「修改」重新选图。",
+                            first == null ? null : () -> editMealNote(dayKey, first.index, first.entry, null));
+                    return;
+                }
+                if (loaded.size() == 1) {
+                    runSingleSavedEstimate(dayKey, log, loaded.get(0), loadedPhotos.get(loaded.get(0).id),
+                            missingPortion, photoFailed, busy);
+                    return;
+                }
+                List<MealPhotoEstimate.BatchItem> batchItems = new ArrayList<>();
+                List<AiImage> images = new ArrayList<>();
+                Map<Integer, DayMealTarget> targetById = new LinkedHashMap<>();
+                for (DayMealTarget item : loaded) {
+                    targetById.put(item.id, item);
+                    batchItems.add(new MealPhotoEstimate.BatchItem(
+                            item.id, item.entry.mealSlot(), item.entry.label(), item.hasPhoto));
+                    if (item.hasPhoto) {
+                        String caption = "以下图片对应餐食 id=" + item.id + "（" + mealLabel(item.entry) + "）：";
+                        images.add(new AiImage(caption, loadedPhotos.get(item.id), "image/jpeg"));
+                    }
+                }
+                generateMealAi(MealPhotoEstimate.batchPrompt(batchItems), images, new GeminiClient.Callback() {
+                    private boolean active() { return !isFinishing() && !isDestroyed() && busy.isShowing(); }
+
+                    @Override public void onResult(String raw) {
+                        if (!active()) return;
+                        MealPhotoEstimate.BatchRecognition batch;
+                        try {
+                            batch = new MealPhotoEstimate.BatchRecognition(raw, batchItems);
+                        } catch (org.json.JSONException invalid) {
+                            onError(MealPhotoEstimate.FORMAT_ERROR);
+                            return;
+                        }
+                        if (batch.queries.isEmpty() || !webSearchConfigured()) {
+                            finishBatch(batch, null, "未配置联网服务");
+                            return;
+                        }
+                        generateMealWebSearch(batch.searchPrompt(), new GeminiClient.Callback() {
+                            @Override public void onAnswer(AiAnswer answer) { finishBatch(batch, answer, ""); }
+                            @Override public void onResult(String raw) { onAnswer(new AiAnswer(raw)); }
+                            @Override public void onError(String error) { finishBatch(batch, null, "联网查询失败"); }
+                        });
+                    }
+
+                    private void finishBatch(MealPhotoEstimate.BatchRecognition batch, AiAnswer web, String unavailable) {
+                        if (!active()) return;
+                        Map<Integer, MealPhotoEstimate> estimates = batch.buildEstimates(web, unavailable);
+                        busy.dismiss();
+                        if (log != foodLogs.get(dayKey)) {
+                            Toast.makeText(MainActivity.this, "记录已变化，未写入估算", Toast.LENGTH_LONG).show();
+                            refreshMealView();
+                            return;
+                        }
+                        String beforeSnapshot = foodLogsJson(true);
+                        List<DayFoodLog.EstimateUpdate> updates = new ArrayList<>();
+                        List<String> skippedLines = new ArrayList<>();
+                        DayMealTarget firstSkipped = null;
+                        for (Map.Entry<Integer, MealPhotoEstimate> result : estimates.entrySet()) {
+                            DayMealTarget target = targetById.get(result.getKey());
+                            if (target == null) continue;
+                            MealPhotoEstimate est = result.getValue();
+                            String name = MealPhotoEstimate.UNNAMED.equals(target.entry.label())
+                                    ? est.name : target.entry.label();
+                            updates.add(new DayFoodLog.EstimateUpdate(
+                                    target.index, target.entry, est.energy, est.groups, name, est.basis));
+                        }
+                        int applied = log.replaceEstimates(updates);
+                        for (DayMealTarget item : missingPortion) {
+                            if (firstSkipped == null) firstSkipped = item;
+                            skippedLines.add("· " + mealLabel(item.entry) + "（缺少份量或照片）");
+                        }
+                        for (DayMealTarget item : photoFailed) {
+                            if (firstSkipped == null) firstSkipped = item;
+                            skippedLines.add("· " + mealLabel(item.entry) + "（照片读取失败）");
+                        }
+                        for (int id : batch.incompleteIds) {
+                            DayMealTarget item = targetById.get(id);
+                            if (item == null) continue;
+                            if (firstSkipped == null) firstSkipped = item;
+                            skippedLines.add("· " + mealLabel(item.entry) + "（信息不足，请补充分量或更清晰照片）");
+                        }
+                        for (int id : batch.failedIds) {
+                            DayMealTarget item = targetById.get(id);
+                            if (item == null) continue;
+                            if (firstSkipped == null) firstSkipped = item;
+                            skippedLines.add("· " + mealLabel(item.entry) + "（返回格式异常）");
+                        }
+                        if (applied > 0) {
+                            if (!saveMealChange("", beforeSnapshot)) {
+                                refreshMealView();
+                                return;
+                            }
+                            refreshMealView();
+                            if (skippedLines.isEmpty()) {
+                                Toast.makeText(MainActivity.this, "已完成 " + applied + " 笔餐食估算",
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                final DayMealTarget editTarget = firstSkipped;
+                                AlertDialog.Builder summary = new AlertDialog.Builder(MainActivity.this)
+                                        .setTitle("已估算 " + applied + " 笔餐食")
+                                        .setMessage("以下餐食本次未更新，可点「修改」补充后再估算：\n"
+                                                + String.join("\n", skippedLines))
+                                        .setNegativeButton("关闭", null);
+                                if (editTarget != null) {
+                                    summary.setPositiveButton("去修改",
+                                            (d, w) -> editMealNote(dayKey, editTarget.index, editTarget.entry, null));
+                                }
+                                summary.show();
+                            }
+                            return;
+                        }
+                        final DayMealTarget editTarget = firstSkipped;
+                        Runnable editAction = editTarget == null ? null
+                                : () -> editMealNote(dayKey, editTarget.index, editTarget.entry, null);
+                        String err = batch.failedIds.isEmpty() && !batch.incompleteIds.isEmpty()
+                                ? MealPhotoEstimate.INCOMPLETE : MealPhotoEstimate.FORMAT_ERROR;
+                        showEstimateError(err, editAction);
+                    }
+
+                    @Override public void onError(String message) {
+                        if (!active()) return;
+                        busy.dismiss();
+                        showEstimateError(message, null);
+                    }
+                });
+            });
+        }).start();
+    }
+
+    private void runSingleSavedEstimate(String dayKey, DayFoodLog log, DayMealTarget target, byte[] photoBytes,
+            List<DayMealTarget> missingPortion, List<DayMealTarget> photoFailed, AlertDialog busy) {
+        List<AiImage> images = photoBytes != null && photoBytes.length > 0
+                ? Collections.singletonList(new AiImage("", photoBytes, "image/jpeg"))
+                : Collections.<AiImage>emptyList();
+        generateMealAi(MealPhotoEstimate.prompt(target.entry.label(), target.hasPhoto), images, new GeminiClient.Callback() {
+            private boolean active() { return !isFinishing() && !isDestroyed() && busy.isShowing(); }
+
+            @Override public void onResult(String raw) {
+                if (!active()) return;
+                MealPhotoEstimate.Recognition meal;
+                try {
+                    meal = new MealPhotoEstimate.Recognition(raw, target.entry.label(), target.hasPhoto);
+                } catch (MealPhotoEstimate.IncompleteException incomplete) {
+                    onError(MealPhotoEstimate.INCOMPLETE);
+                    return;
+                } catch (org.json.JSONException invalid) {
+                    onError(MealPhotoEstimate.FORMAT_ERROR);
+                    return;
+                }
+                if (meal.queries.isEmpty() || !webSearchConfigured()) {
+                    finishSingle(meal, null, "未配置联网服务");
+                    return;
+                }
+                generateMealWebSearch(meal.searchPrompt(), new GeminiClient.Callback() {
+                    @Override public void onAnswer(AiAnswer answer) { finishSingle(meal, answer, ""); }
+                    @Override public void onResult(String raw) { onAnswer(new AiAnswer(raw)); }
+                    @Override public void onError(String error) { finishSingle(meal, null, "联网查询失败"); }
+                });
+            }
+
+            private void finishSingle(MealPhotoEstimate.Recognition meal, AiAnswer web, String unavailable) {
+                if (!active()) return;
+                MealPhotoEstimate estimate;
+                try {
+                    estimate = new MealPhotoEstimate(meal, web, unavailable);
+                } catch (MealPhotoEstimate.IncompleteException incomplete) {
+                    onError(MealPhotoEstimate.INCOMPLETE);
+                    return;
+                } catch (org.json.JSONException | IllegalArgumentException invalid) {
+                    onError(MealPhotoEstimate.FORMAT_ERROR);
+                    return;
+                }
+                busy.dismiss();
+                String beforeSnapshot = foodLogsJson(true);
+                String name = MealPhotoEstimate.UNNAMED.equals(target.entry.label()) ? estimate.name : target.entry.label();
+                if (log != foodLogs.get(dayKey)
+                        || !log.replaceEstimate(target.index, target.entry, estimate.energy, estimate.groups, name, estimate.basis)) {
+                    Toast.makeText(MainActivity.this, "记录已变化，未写入估算", Toast.LENGTH_LONG).show();
+                    refreshMealView();
+                    return;
+                }
+                if (!saveMealChange("", beforeSnapshot)) {
+                    refreshMealView();
+                    return;
+                }
+                refreshMealView();
+                if (missingPortion.isEmpty() && photoFailed.isEmpty()) {
+                    Toast.makeText(MainActivity.this, "已更新估算：" + name, Toast.LENGTH_SHORT).show();
+                } else {
+                    List<String> skipped = new ArrayList<>();
+                    DayMealTarget first = !missingPortion.isEmpty() ? missingPortion.get(0) : photoFailed.get(0);
+                    for (DayMealTarget item : missingPortion) {
+                        skipped.add("· " + mealLabel(item.entry) + "（缺少份量或照片）");
+                    }
+                    for (DayMealTarget item : photoFailed) {
+                        skipped.add("· " + mealLabel(item.entry) + "（照片读取失败）");
+                    }
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("已估算 1 笔餐食")
+                            .setMessage("以下餐食本次未更新，可点「修改」补充后再估算：\n" + String.join("\n", skipped))
+                            .setNegativeButton("关闭", null)
+                            .setPositiveButton("去修改", (d, w) -> editMealNote(dayKey, first.index, first.entry, null))
+                            .show();
+                }
+            }
+
+            @Override public void onError(String message) {
+                if (!active()) return;
+                busy.dismiss();
+                showEstimateError(message, () -> editMealNote(dayKey, target.index, target.entry, null));
+            }
+        });
+    }
+
     private View committedEntriesBlock(DayFoodLog log) {
         LinearLayout box = card();
         box.setElevation(0);
         box.addView(section("今天的记录"));
         List<FoodLogEntry> entries = log.entries();
+        String today = todayKey();
         for (int i = entries.size() - 1; i >= 0; i--) {
             FoodLogEntry entry = entries.get(i);
             int index = i;
@@ -9169,40 +10172,55 @@ public final class MainActivity extends Activity {
             box.addView(space(12));
             box.addView(text((entry.mealSlot() + "   " + time).trim(), 13, Typeface.BOLD, GREEN));
             box.addView(space(4));
-            box.addView(text(entry.label(), 16, Typeface.BOLD, INK));
-            box.addView(text(entry.summary(), 13, Typeface.NORMAL, MUTED));
+            box.addView(mealLine(entry, entry.label()));
             box.addView(space(8));
-            LinearLayout actions = new LinearLayout(this);
-            actions.addView(button("编辑", GREEN_SOFT, GREEN, v -> editMealNote(index, entry)),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            actions.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
-            actions.addView(button("撤销", BG, INK, v -> confirmUndoFoodEntry(index, entry)),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            box.addView(actions);
+            box.addView(mealEntryActions(today, log, index, entry, GREEN_SOFT));
+        }
+        View dayEstimate = dayEstimateButton(today, log, true);
+        if (dayEstimate != null) {
+            box.addView(space(4));
+            box.addView(dayEstimate, fullButton());
+            box.addView(space(4));
+            box.addView(text(mealDisclosure(), 12, Typeface.NORMAL, MEAL_TEXT));
         }
         return box;
     }
 
-    /** 撤销本身也是一次点击，先说清楚要减掉什么，免得撤错了又没法还原。 */
-    private void confirmUndoFoodEntry(final int index, final FoodLogEntry entry) {
+    /** 删除前先说清楚要减掉什么，避免误删。支持今天及回顾中的历史日期。 */
+    private void confirmDeleteFoodEntry(final String dayKey, final DayFoodLog log,
+            final int index, final FoodLogEntry entry) {
+        String dayNote = todayKey().equals(dayKey) ? "今天的饮食" : dayKey + " 的饮食";
         new AlertDialog.Builder(this)
-                .setTitle("撤销 · " + entry.label())
-                .setMessage(entry.hasNutrition() ? "今天的记录会减去 " + entry.summary() : "从今天的饮食中移除这一笔？")
-                .setNegativeButton("不撤", null)
-                .setPositiveButton("撤销", (d, w) -> {
-                    // 视图可能停在昨天或已被别处改过，对不上就重画，别撤错一笔
-                    List<FoodLogEntry> current = todayLog().entries();
-                    if (index >= current.size() || current.get(index) != entry) {
-                        renderFoodPreservingScroll();
+                .setTitle("删除 · " + entry.label())
+                .setMessage(entry.hasNutrition()
+                        ? "删除后" + dayNote + "会减去 " + entry.summary() + "。"
+                        : "从" + dayNote + "中删除这一笔？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (d, w) -> {
+                    DayFoodLog currentLog = foodLogs.get(dayKey);
+                    if (currentLog != log || currentLog == null) {
+                        refreshMealView();
                         return;
                     }
-                    FoodLogEntry undone = todayLog().undo(index);
-                    if (undone == null) {
+                    List<FoodLogEntry> current = currentLog.entries();
+                    if (index < 0 || index >= current.size() || current.get(index) != entry) {
+                        refreshMealView();
                         return;
                     }
-                    saveState();
-                    Toast.makeText(this, "已撤销：" + undone.label(), Toast.LENGTH_SHORT).show();
-                    renderFoodPreservingScroll();
+                    String beforeSnapshot = foodLogsJson(true);
+                    FoodLogEntry removed = currentLog.undo(index);
+                    if (removed == null) {
+                        return;
+                    }
+                    if (!currentLog.hasRecords() && !todayKey().equals(dayKey)) {
+                        foodLogs.remove(dayKey);
+                    }
+                    if (!saveMealChange(removed.photo(), beforeSnapshot)) {
+                        refreshMealView();
+                        return;
+                    }
+                    Toast.makeText(this, "已删除：" + removed.label(), Toast.LENGTH_SHORT).show();
+                    refreshMealView();
                 })
                 .show();
     }
@@ -9230,8 +10248,9 @@ public final class MainActivity extends Activity {
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("设为", (d, w) -> {
+                    String before = foodLogsJson(true);
                     todayLog().setGrams(group, parseIntField(input, current));
-                    saveState();
+                    saveMealChange("", before);
                     renderFoodPreservingScroll();
                 })
                 .show();
@@ -9381,8 +10400,8 @@ public final class MainActivity extends Activity {
         LinearLayout card = card();
         card.addView(section("说不上来？让 AI 估"));
         card.addView(space(4));
-        card.addView(text("用一句话描述，或直接拍/选一张餐食照片，AI 拆成宝塔生重克数，"
-                + "写入前你还能核对和改。", 12, Typeface.NORMAL, MUTED));
+        card.addView(text(mealDisclosure() + "确认后加入待记列表。要保留照片，请用「记一餐」。",
+                12, Typeface.NORMAL, MUTED));
         card.addView(space(8));
         mealEstimateInput = new EditText(this);
         mealEstimateInput.setSingleLine(false);
@@ -9402,7 +10421,7 @@ public final class MainActivity extends Activity {
         actions.addView(button("按描述估算", BLUE, Color.WHITE, v -> estimateMealFromText()),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         actions.addView(space(10), new LinearLayout.LayoutParams(dp(10), 1));
-        actions.addView(button("拍照/选图估算", BLUE, Color.WHITE, v -> pickMealPhoto()),
+        actions.addView(button("选图估算", BLUE, Color.WHITE, v -> pickMealPhoto()),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(actions);
         if (!aiConfigured()) {
@@ -9422,13 +10441,19 @@ public final class MainActivity extends Activity {
         if (mealDraft.isEmpty()) {
             return;
         }
+        String beforeSnapshot = foodLogsJson(true);
         DayFoodLog log = todayLog();
-        log.record(new FoodLogEntry(mealDraft.itemsLabel(), mealDraft.totalKcal(),
-                0, 0, mealDraft.totalGrams(), "", System.currentTimeMillis(), currentMealSlot()));
+        if (!log.record(mealDraft.toEntry(currentMealSlot(), System.currentTimeMillis()))) {
+            Toast.makeText(this, "今天已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!saveMealChange("", beforeSnapshot)) {
+            return;
+        }
         String summary = mealDraft.summary();
         mealDraft.clear();
         mealEstimateText = "";
-        saveState();
         Toast.makeText(this, "已记入：" + summary, Toast.LENGTH_LONG).show();
         renderFood();
     }
@@ -9452,32 +10477,7 @@ public final class MainActivity extends Activity {
 
     private void estimateMealFromText() {
         harvestMealEstimate();
-        if (!aiConfigured()) {
-            promptEnableAi("餐食估算");
-            return;
-        }
-        final String described = mealEstimateText.trim();
-        if (described.length() == 0) {
-            Toast.makeText(this, "先写一句你吃了什么", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final AlertDialog busy = showBusy("AI 正在估算这一餐…");
-        generateAi(
-                mealEstimationPrompt() + "\n\n用户描述：" + described,
-                new GeminiClient.Callback() {
-                    @Override
-                    public void onResult(String text) {
-                        busy.dismiss();
-                        confirmMealEstimate(text, described);
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        busy.dismiss();
-                        Toast.makeText(MainActivity.this, "估算失败（" + message + "），可改用上面的预设",
-                                Toast.LENGTH_LONG).show();
-                    }
-                });
+        estimateMeal(mealEstimateText.trim(), null, null, this::showMealEstimate, null);
     }
 
     private void estimateMealFromImage(Uri uri) {
@@ -9486,104 +10486,20 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "无法读取这张图片", Toast.LENGTH_SHORT).show();
             return;
         }
-        String extra = mealEstimateText.trim();
-        String prompt = mealEstimationPrompt() + "\n\n请识别照片里的餐食。"
-                + (extra.length() > 0 ? "用户补充：" + extra : "");
-        final AlertDialog busy = showBusy("AI 正在看这张照片…");
-        generateAi(prompt, image.bytes, image.mimeType,
-                new GeminiClient.Callback() {
-                    @Override
-                    public void onResult(String text) {
-                        busy.dismiss();
-                        confirmMealEstimate(text, "照片里的一餐");
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        busy.dismiss();
-                        Toast.makeText(MainActivity.this, "识别失败（" + message + "），可改用上面的预设",
-                                Toast.LENGTH_LONG).show();
-                    }
-                });
+        estimateMeal(mealEstimateText.trim(), image.bytes, image.mimeType, this::showMealEstimate, null);
     }
 
-    private String mealEstimationPrompt() {
-        StringBuilder builder = new StringBuilder();
-        builder.append("你是营养师，要把用户吃的一餐拆成《中国居民膳食指南 2022》平衡膳食宝塔的类别克数。\n");
-        builder.append("**关键：所有克数一律用生重/干重**，不是熟重也不是成品净重。");
-        builder.append("例如一碗熟米饭 200g 要写成 GRAIN 80（生米），100g 面包写成 GRAIN 70（面粉当量），");
-        builder.append("100g 北豆腐写成 SOY_NUT 20（大豆当量），奶酪按 10g≈100g 液态奶折成 DAIRY。\n");
-        builder.append("类别只能用这些键：GRAIN 谷类、WHOLE_GRAIN 全谷物和杂豆（是 GRAIN 的一部分，不能超过 GRAIN）、");
-        builder.append("TUBER 薯类、VEGETABLE 蔬菜、FRUIT 水果、ANIMAL 鱼禽肉蛋、DAIRY 奶及奶制品、");
-        builder.append("SOY_NUT 大豆及坚果、OIL 烹调油（含煎炸吸油）、OTHER 宝塔外的零食含糖饮料酒。\n");
-        builder.append("只输出 JSON：{\"name\":\"这一餐的简称\",\"kcal\":整数,");
-        builder.append("\"groups\":{\"GRAIN\":100,\"ANIMAL\":80},\"note\":\"一句话说明你的估算假设\"}。");
-        builder.append("没有的类别就不要写进 groups。分量说不准时按常见的一人份估，宁可略保守。");
-        return builder.toString();
-    }
-
-    private void confirmMealEstimate(String json, String fallbackName) {
-        Map<FoodGroup, Integer> grams = new EnumMap<FoodGroup, Integer>(FoodGroup.class);
-        String name = fallbackName;
-        String note = "";
-        int kcal = 0;
-        try {
-            JSONObject object = new JSONObject(json);
-            String parsedName = object.optString("name", "").trim();
-            if (parsedName.length() > 0) {
-                name = parsedName;
-            }
-            note = object.optString("note", "").trim();
-            kcal = Math.max(0, object.optInt("kcal"));
-            JSONObject groupJson = object.optJSONObject("groups");
-            if (groupJson != null) {
-                Iterator<String> keys = groupJson.keys();
-                while (keys.hasNext()) {
-                    String key = keys.next();
-                    FoodGroup group = FoodGroup.parse(key, null);
-                    int value = groupJson.optInt(key);
-                    if (group != null && value > 0) {
-                        grams.put(group, value);
-                    }
-                }
-            }
-        } catch (Exception broken) {
-            grams.clear();
-        }
-        if (grams.isEmpty()) {
-            Toast.makeText(this, "没能拆出食物类别，可改用下方的预设", Toast.LENGTH_LONG).show();
-            return;
-        }
-        // 全谷物是谷类的子集，AI 偶尔会写反，这里兜住以免打卡出现子集大于父集。
-        Integer grain = grams.get(FoodGroup.GRAIN);
-        Integer whole = grams.get(FoodGroup.WHOLE_GRAIN);
-        if (whole != null && (grain == null || whole > grain)) {
-            grams.put(FoodGroup.GRAIN, whole);
-        }
-
-        StringBuilder detail = new StringBuilder();
-        for (Map.Entry<FoodGroup, Integer> entry : grams.entrySet()) {
+    private void showMealEstimate(MealPhotoEstimate result) {
+        StringBuilder detail = new StringBuilder(result.basis).append("\n\n");
+        for (Map.Entry<FoodGroup, Integer> entry : result.groups.entrySet()) {
             detail.append(entry.getKey().label()).append(" ").append(entry.getValue()).append("g\n");
         }
-        detail.append("\n估算约 ").append(kcal).append(" kcal");
-        if (note.length() > 0) {
-            detail.append("\n\nAI 的假设：").append(note);
-        }
-        detail.append("\n\n这是估算值，确认后加入待记入列表，还能再改。");
-
-        final Map<FoodGroup, Integer> confirmed = grams;
-        final String confirmedName = name;
-        final int confirmedKcal = kcal;
-        new AlertDialog.Builder(this)
-                .setTitle("AI 估算：" + name)
-                .setMessage(detail.toString())
-                .setNegativeButton("不用", null)
-                .setPositiveButton("加入", (d, w) -> {
-                    harvestMealEstimate();
-                    mealDraft.setEstimate("AI · " + confirmedName, confirmedKcal, confirmed);
-                    renderQuickLog();
-                })
-                .show();
+        detail.append("\n确认后加入待记入列表，还能再改。");
+        showMealDetails(result.name + " · 约 " + result.energy.kcal() + " kcal", detail.toString(), () -> {
+            harvestMealEstimate();
+            mealDraft.setEstimate("AI · " + result.name, result.energy, result.groups, result.basis);
+            renderQuickLog();
+        });
     }
 
     private View gapSummaryLine() {
@@ -9633,22 +10549,36 @@ public final class MainActivity extends Activity {
     }
 
     private void markRecipeEaten(BuiltinRecipe recipe) {
-        todayLog().record(new FoodLogEntry(recipe.name(), recipe.kcal(), recipe.proteinG(),
-                recipe.fiberG(), recipe.allGroupGrams(), recipe.id(), System.currentTimeMillis(), currentMealSlot()));
-        saveState();
-        Toast.makeText(this, "已记入：" + recipe.name() + "（可在饮食中撤销）",
+        String beforeSnapshot = foodLogsJson(true);
+        if (!todayLog().record(new FoodLogEntry(recipe.name(), recipe.kcal(), recipe.proteinG(),
+                recipe.fiberG(), recipe.allGroupGrams(), recipe.id(), System.currentTimeMillis(), currentMealSlot()))) {
+            Toast.makeText(this, "今天已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!saveMealChange("", beforeSnapshot)) {
+            return;
+        }
+        Toast.makeText(this, "已记入：" + recipe.name() + "（可在饮食中删除）",
                 Toast.LENGTH_SHORT).show();
         if ("food".equals(currentTab)) {
             renderFood();
         }
     }
 
-    /** 我的菜谱也能一键记入今日，走的是同一条可撤销的记录路径。 */
+    /** 我的菜谱也能一键记入今日，走的是同一条可修改和删除的记录路径。 */
     private void markRecipeEaten(Recipe recipe) {
-        todayLog().record(new FoodLogEntry(recipe.name, recipe.kcal, recipe.proteinG,
-                recipe.fiberG, recipe.groupGrams, recipe.builtinId, System.currentTimeMillis(), currentMealSlot()));
-        saveState();
-        Toast.makeText(this, "已记入：" + recipe.name + "（可在饮食中撤销）",
+        String beforeSnapshot = foodLogsJson(true);
+        if (!todayLog().record(new FoodLogEntry(recipe.name, recipe.kcal, recipe.proteinG,
+                recipe.fiberG, recipe.groupGrams, recipe.builtinId, System.currentTimeMillis(), currentMealSlot()))) {
+            Toast.makeText(this, "今天已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!saveMealChange("", beforeSnapshot)) {
+            return;
+        }
+        Toast.makeText(this, "已记入：" + recipe.name + "（可在饮食中删除）",
                 Toast.LENGTH_SHORT).show();
         renderFood();
     }
@@ -11304,18 +12234,6 @@ public final class MainActivity extends Activity {
         texts.addView(text(subtitle, 13, Typeface.NORMAL, MUTED));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (!inSession && !"settings".equals(currentTab)) {
-            ImageView gear = new ImageView(this);
-            gear.setImageResource(R.drawable.ic_nav_settings);
-            gear.setColorFilter(MUTED);
-            gear.setBackground(bg(SURFACE, dp(12), LINE, 1));
-            gear.setPadding(dp(9), dp(9), dp(9), dp(9));
-            gear.setContentDescription("设置");
-            gear.setOnClickListener(v -> renderSettings());
-            LinearLayout.LayoutParams gearLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            gearLp.setMargins(dp(8), 0, 0, 0);
-            row.addView(gear, gearLp);
-        }
         return row;
     }
 

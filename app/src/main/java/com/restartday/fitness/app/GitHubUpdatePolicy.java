@@ -15,6 +15,10 @@ final class GitHubUpdatePolicy {
 
     private GitHubUpdatePolicy() {}
 
+    static String displayVersion(String version) {
+        return version == null ? "未知" : version.replaceFirst("\\+[0-9]+$", "");
+    }
+
     static boolean isNewer(long remoteCode, long installedCode) {
         return remoteCode > installedCode && remoteCode <= 2100000000L;
     }

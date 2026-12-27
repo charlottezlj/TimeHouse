@@ -23,6 +23,8 @@ public final class MealDraft {
     private final Map<FoodGroup, Integer> extraGrams =
             new EnumMap<FoodGroup, Integer>(FoodGroup.class);
     private int extraKcal;
+    private int extraProtein, extraFiber;
+    private String basis = "";
     private String extraLabel = "";
 
     /** 加减份数（halfSteps 为正负的「半份」数），减到 0 即移除。 */
@@ -67,7 +69,7 @@ public final class MealDraft {
      * 与预设分开存，这样用户加减预设份数时不会把 AI 那份也一起缩放。
      */
     public void setEstimate(String label, int kcal, Map<FoodGroup, Integer> grams) {
-        extraGrams.clear();
+        clearEstimate();
         extraLabel = label == null ? "" : label;
         extraKcal = Math.max(0, kcal);
         if (grams != null) {
@@ -79,14 +81,32 @@ public final class MealDraft {
         }
     }
 
+    public void setEstimate(String label, MealEnergy energy, Map<FoodGroup, Integer> grams, String detail) {
+        setEstimate(label, energy.kcal(), grams);
+        extraProtein = energy.protein();
+        extraFiber = energy.fiber();
+        basis = detail;
+    }
+
+    public FoodLogEntry toEntry(String slot, long at) {
+        String detail = basis;
+        if (!detail.isEmpty() && !halves.isEmpty()) {
+            detail = "另含预设食物 " + (totalKcal() - extraKcal) + " kcal\n\n" + detail;
+        }
+        return new FoodLogEntry(itemsLabel(), totalKcal(), extraProtein, extraFiber, totalGrams(),
+                "", at, slot, "", detail);
+    }
+
     public void clearEstimate() {
         extraGrams.clear();
         extraKcal = 0;
+        extraProtein = extraFiber = 0;
+        basis = "";
         extraLabel = "";
     }
 
     public boolean hasEstimate() {
-        return !extraGrams.isEmpty();
+        return !extraGrams.isEmpty() || !basis.isEmpty();
     }
 
     public String estimateLabel() {
@@ -98,7 +118,7 @@ public final class MealDraft {
     }
 
     public boolean isEmpty() {
-        return halves.isEmpty() && extraGrams.isEmpty();
+        return halves.isEmpty() && !hasEstimate();
     }
 
     public void clear() {
@@ -144,7 +164,7 @@ public final class MealDraft {
             }
             builder.append(entry.getKey().name()).append(" ").append(servingLabel(entry.getKey()));
         }
-        if (!extraGrams.isEmpty() && extraLabel.length() > 0) {
+        if (hasEstimate() && extraLabel.length() > 0) {
             if (builder.length() > 0) {
                 builder.append("、");
             }
@@ -162,6 +182,6 @@ public final class MealDraft {
             }
             builder.append(entry.getKey().label()).append(" ").append(entry.getValue()).append("g");
         }
-        return builder.length() == 0 ? "还没选任何东西" : builder.toString();
+        return builder.length() == 0 ? (hasEstimate() ? extraLabel : "还没选任何东西") : builder.toString();
     }
 }

@@ -44,7 +44,7 @@ try:
           'Legacy encrypted update credential and Keystore key are seeded')
     launch()
     tap('设置')
-    check('应用更新' in texts() and '检查更新' in texts(), 'Settings exposes the update button')
+    check('版本更新' in texts() and '检查更新' in texts(), 'Settings exposes the update button')
     check(any('无需登录或访问令牌' in value for value in texts()),
           'Settings explains that public updates need no account configuration')
     check(no_credential_controls(), 'Settings has no credential configuration controls')

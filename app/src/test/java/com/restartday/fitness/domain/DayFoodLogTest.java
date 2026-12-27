@@ -13,10 +13,14 @@ public final class DayFoodLogTest {
         test.undoRemovesOneRecipeIdPerEntry();
         test.undoIgnoresOutOfRangeIndex();
         test.manualEditsStayOutOfHistory();
-        test.historyIsCappedButTotalsAreNot();
+        test.recordRejectsBeyondMaxEntriesWithoutEvicting();
         test.restoreDoesNotDoubleCount();
         test.notesAreNotZeroCalorieEstimates();
+        test.photoEstimateReplacesOnlyItsMeal();
+        test.textAndLabelEstimates();
         test.editAndCopyKeepOrderAndProtectTotals();
+        test.dayCountsAndZeroCalorieAliases();
+        test.batchReplaceIsOrderIndependentAfterManualEdit();
         System.out.println("DayFoodLogTest: all tests passed");
     }
 
@@ -126,16 +130,21 @@ public final class DayFoodLogTest {
         assertTrue(log.waterMl() == 0, "饮水不能被设为负数");
     }
 
-    private void historyIsCappedButTotalsAreNot() {
+    private void recordRejectsBeyondMaxEntriesWithoutEvicting() {
         DayFoodLog log = new DayFoodLog();
-        for (int i = 0; i < DayFoodLog.MAX_ENTRIES + 5; i++) {
-            log.record(entry("第" + i + "笔", 10, 1, 1, "", FoodGroup.GRAIN, 1));
+        for (int i = 0; i < DayFoodLog.MAX_ENTRIES; i++) {
+            assertTrue(log.record(entry("第" + i + "笔", 10, 1, 1, "", FoodGroup.GRAIN, 1)),
+                    "上限内应正常记入");
         }
+        assertTrue(!log.record(entry("超限笔", 300, 10, 5, "", FoodGroup.GRAIN, 50)),
+                "达到单日上限时应拒绝新增而非淘汰首笔");
         assertTrue(log.entries().size() == DayFoodLog.MAX_ENTRIES,
-                "历史应封顶在 " + DayFoodLog.MAX_ENTRIES + "，实际 " + log.entries().size());
-        assertTrue(log.kcal() == (DayFoodLog.MAX_ENTRIES + 5) * 10,
-                "封顶只丢历史，总量必须照常累加，实际 " + log.kcal());
-        assertTrue(log.entries().get(0).label().equals("第5笔"), "丢的应是最早的几笔");
+                "记录数应保持上限 " + DayFoodLog.MAX_ENTRIES + "，实际 " + log.entries().size());
+        assertTrue(log.entries().get(0).label().equals("第0笔"), "首笔必须保留修改删除入口");
+        assertTrue(log.kcal() == DayFoodLog.MAX_ENTRIES * 10, "被拒绝的记录不得污染合计");
+        while (!log.entries().isEmpty()) log.undo(0);
+        assertTrue(log.kcal() == 0 && log.grams(FoodGroup.GRAIN) == 0 && !log.hasRecords(),
+                "删除全部可见记录后当日合计应精确归零");
     }
 
     private void restoreDoesNotDoubleCount() {
@@ -194,6 +203,148 @@ public final class DayFoodLogTest {
                 && !log.entries().get(0).hasNutrition(), "改换食物不沿用原来的营养估算");
         log.undo(0);
         assertTrue(log.kcal() == 500 && log.entries().get(0) == copy, "再撤销不应重复扣减");
+    }
+
+    private void photoEstimateReplacesOnlyItsMeal() {
+        DayFoodLog log = new DayFoodLog();
+        FoodLogEntry first = FoodLogEntry.note("午餐", "饭", 12).withPhoto("a");
+        log.record(first);
+        log.record(entry("其他", 120, 4, 3, "", FoodGroup.FRUIT, 80));
+        MealEnergy energy = new MealEnergy();
+        energy.add("熟白米饭", 200, 0, 0, 0);
+        energy.add("豆油", 10, 0, 0, 0);
+        energy.add("自制酱", 5, 200, 3, 2);
+        Map<FoodGroup, Integer> amounts = java.util.Collections.singletonMap(FoodGroup.GRAIN, 80);
+        assertTrue(log.replaceEstimate(0, first, energy, amounts, "饭", "估算依据"), "写回照片估算");
+        FoodLogEntry result = log.entries().get(0);
+        assertTrue(result.kcal() == 358 && log.kcal() == 478 && result.epochMillis() == 12
+                && result.mealSlot().equals("午餐") && result.photo().equals("a"), "本地折算，保留时间餐次");
+        assertTrue(!log.replaceEstimate(0, first, energy, amounts, "饭", "重复"), "拒绝旧回调");
+        assertTrue(log.replaceEstimate(0, result, energy, amounts, "饭", "重估")
+                && log.entries().size() == 2 && log.kcal() == 478 && log.grams(FoodGroup.GRAIN) == 80, "重估不累加");
+        result = log.entries().get(0);
+        assertTrue(result.copyForMeal("早餐", 25).photo().isEmpty(), "快捷复制不能沿用照片");
+        assertTrue(log.edit(0, result, "晚餐", "饭") && log.kcal() == 478
+                && log.entries().get(0).photo().equals("a"), "调整餐次保留照片和估算");
+        assertTrue(log.edit(0, log.entries().get(0), "晚餐", "饭", "b") && log.kcal() == 120
+                && !log.entries().get(0).hasNutrition(), "换图清除旧估算");
+        log.undo(0);
+        assertTrue(log.kcal() == 120 && log.protein() == 4 && log.fiber() == 3, "撤销不多扣");
+        for (double bad : new double[]{-1, 0, 50000, Double.NaN, Double.POSITIVE_INFINITY}) {
+            try {
+                new MealEnergy().add("米饭", bad, 120, 3, 1);
+                throw new AssertionError("不合理分量应拒绝");
+            } catch (IllegalArgumentException expected) { }
+        }
+    }
+
+    private void textAndLabelEstimates() {
+        MealEnergy label = new MealEnergy();
+        label.addLabel("全脂牛奶", 250, "ml", 100, 284, "kJ", 3.4, null);
+        assertTrue(label.kcal() == 170 && label.protein() == 9 && label.detail().contains("284 kJ")
+                && !label.detail().contains("USDA"), "同名成品必须用标签并按毫升换算");
+        DayFoodLog log = new DayFoodLog();
+        FoodLogEntry milk = FoodLogEntry.note("早餐", "纯牛奶 250ml", 17);
+        log.record(milk);
+        Map<FoodGroup, Integer> amounts = java.util.Collections.singletonMap(FoodGroup.DAIRY, 250);
+        assertTrue(milk.canEstimate() && log.replaceEstimate(0, milk, label, amounts, milk.label(), label.detail()),
+                "文字记录可估算");
+        FoodLogEntry next = log.entries().get(0);
+        assertTrue(next.canEstimate() && next.epochMillis() == 17 && next.photo().isEmpty()
+                && !log.hasUnestimatedMeals(), "保留原记录，允许重估");
+        MealEnergy generic = new MealEnergy();
+        generic.add("全脂牛奶", 250, 0, 0, 0);
+        assertTrue(!log.replaceEstimate(0, milk, generic, amounts, milk.label(), "stale")
+                && log.replaceEstimate(0, next, generic, amounts, milk.label(), generic.detail())
+                && log.kcal() == 153 && log.grams(FoodGroup.DAIRY) == 250, "重估按差额更新");
+        log.undo(0);
+        assertTrue(!log.hasRecords(), "文字估算撤销后无残留");
+        FoodLogEntry recipe = entry("早餐", 300, 10, 0, "recipe", FoodGroup.GRAIN, 50);
+        log.record(recipe);
+        assertTrue(!recipe.canEstimate() && !log.replaceEstimate(0, recipe, generic, amounts, milk.label(), "覆盖"),
+                "原有食谱营养不由文字估算覆盖");
+
+        MealDraft draft = new MealDraft();
+        draft.setEstimate("牛奶", label, amounts, "配料表");
+        FoodLogEntry saved = draft.toEntry("早餐", 25);
+        assertTrue(saved.protein() == 9 && saved.estimateBasis().contains("配料表"), "快捷草稿保留标签依据");
+        draft.clear();
+        assertTrue(draft.isEmpty() && draft.toEntry("早餐", 26).estimateBasis().isEmpty(), "清空草稿不带入旧标签");
+        MealEnergy snack = new MealEnergy();
+        snack.addLabel("饼", 45, "g", 30, 120, "kcal", null, null);
+        snack.addLabel("饮料", 330, "ml", 100, 0, "kJ", null, null);
+        assertTrue(snack.kcal() == 180, "按每份折算，零热量标签有效");
+        for (double bad : new double[]{-1, 0, Double.NaN, Double.POSITIVE_INFINITY}) {
+            try {
+                snack.addLabel("饼", 45, "g", bad, 120, "kcal", null, null);
+                throw new AssertionError("无效标签基数应被拒绝");
+            } catch (IllegalArgumentException expected) { }
+        }
+        assertTrue(snack.kcal() == 180, "无效标签不污染合计");
+    }
+
+    private void dayCountsAndZeroCalorieAliases() {
+        DayFoodLog log = new DayFoodLog();
+        FoodLogEntry unestimatedText = FoodLogEntry.note("早餐", "纯牛奶 250ml", 10L);
+        FoodLogEntry unestimatedPhoto = FoodLogEntry.note("早餐", "西贝奶酪饼", 20L).withPhoto("p1.jpg");
+        FoodLogEntry recipe = entry("鸡胸沙拉", 350, 30, 6, "chicken_salad", FoodGroup.ANIMAL, 120);
+        log.record(unestimatedText);
+        log.record(unestimatedPhoto);
+        log.record(recipe);
+        assertTrue(log.estimableCount() == 2 && log.unestimatedCount() == 2 && log.hasUnestimatedMeals(),
+                "待估算与可估算计数应排除固定营养食谱");
+
+        MealEnergy aliasMilk = new MealEnergy();
+        aliasMilk.add("纯牛奶", 250, 0, 0, 0);
+        assertTrue(aliasMilk.kcal() == 153 && aliasMilk.detail().contains("USDA 172217"),
+                "纯牛奶应命中全脂牛奶 USDA 参考表");
+        MealEnergy coffee = new MealEnergy();
+        coffee.add("手冲咖啡", 250, 0, 0, 0);
+        assertTrue(coffee.kcal() == 3 && coffee.detail().contains("USDA 171890"),
+                "手冲咖啡应命中黑咖啡 USDA 参考表");
+        MealEnergy zeroTea = new MealEnergy();
+        zeroTea.add("自泡花茶", 300, 0, 0, 0);
+        assertTrue(zeroTea.kcal() == 0, "表外零卡饮品不应抛出异常");
+
+        Map<FoodGroup, Integer> dairy = java.util.Collections.singletonMap(FoodGroup.DAIRY, 250);
+        assertTrue(log.replaceEstimate(0, unestimatedText, aliasMilk, dairy, "纯牛奶 250ml", aliasMilk.detail()),
+                "更新第一笔估算");
+        assertTrue(log.estimableCount() == 2 && log.unestimatedCount() == 1 && log.hasUnestimatedMeals(),
+                "部分估算后剩余未估算应为 1");
+        assertTrue(log.replaceEstimate(1, unestimatedPhoto, coffee,
+                java.util.Collections.emptyMap(), "西贝奶酪饼", coffee.detail()), "更新第二笔估算");
+        assertTrue(log.estimableCount() == 2 && log.unestimatedCount() == 0 && !log.hasUnestimatedMeals(),
+                "全部估算后仍保留可重新估算计数");
+    }
+
+    private void batchReplaceIsOrderIndependentAfterManualEdit() {
+        for (boolean reverse : new boolean[]{false, true}) {
+            DayFoodLog log = new DayFoodLog();
+            MealEnergy init = new MealEnergy();
+            init.add("全脂牛奶", 100, 0, 0, 0);
+            FoodLogEntry a = FoodLogEntry.note("早餐", "纯牛奶 100ml", 1L);
+            FoodLogEntry b = FoodLogEntry.note("晚餐", "纯牛奶 100ml", 2L);
+            log.record(a);
+            log.record(b);
+            Map<FoodGroup, Integer> d100 = java.util.Collections.singletonMap(FoodGroup.DAIRY, 100);
+            log.replaceEstimate(0, a, init, d100, a.label(), init.detail());
+            log.replaceEstimate(1, b, init, d100, b.label(), init.detail());
+            log.setGrams(FoodGroup.DAIRY, 50); // 手动调低全天奶类至 50g
+            FoodLogEntry curA = log.entries().get(0);
+            FoodLogEntry curB = log.entries().get(1);
+            MealEnergy e20 = new MealEnergy();
+            e20.add("全脂牛奶", 20, 0, 0, 0);
+            MealEnergy e180 = new MealEnergy();
+            e180.add("全脂牛奶", 180, 0, 0, 0);
+            DayFoodLog.EstimateUpdate uA = new DayFoodLog.EstimateUpdate(
+                    0, curA, e20, java.util.Collections.singletonMap(FoodGroup.DAIRY, 20), curA.label(), e20.detail());
+            DayFoodLog.EstimateUpdate uB = new DayFoodLog.EstimateUpdate(
+                    1, curB, e180, java.util.Collections.singletonMap(FoodGroup.DAIRY, 180), curB.label(), e180.detail());
+            java.util.List<DayFoodLog.EstimateUpdate> list = reverse
+                    ? java.util.Arrays.asList(uB, uA) : java.util.Arrays.asList(uA, uB);
+            assertTrue(log.replaceEstimates(list) == 2 && log.grams(FoodGroup.DAIRY) == 50,
+                    "净变化为 0 的批量重估不得因处理顺序丢失手调克数，实际 " + log.grams(FoodGroup.DAIRY));
+        }
     }
 
     private static void assertTrue(boolean condition, String message) {

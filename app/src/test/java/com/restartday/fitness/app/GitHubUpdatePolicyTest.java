@@ -22,6 +22,8 @@ public final class GitHubUpdatePolicyTest {
         check(!GitHubUpdatePolicy.isNewer(2026100701L, 2026100701L), "Do not reinstall the same build");
         check(!GitHubUpdatePolicy.isNewer(2026091901L, 2026100701L), "Do not downgrade");
         check(!GitHubUpdatePolicy.isNewer(Long.MAX_VALUE, 1), "Reject version overflow");
+        check("2.1.0".equals(GitHubUpdatePolicy.displayVersion("2.1.0+9")), "Hide legacy run suffix in UI");
+        check("2.2.0".equals(GitHubUpdatePolicy.displayVersion("2.2.0")), "Keep plain versions");
         URI api = URI.create("https://api.github.com/repos/charlottezlj/TimeHouse/releases/assets/123");
         check(GitHubUpdatePolicy.isReleaseApi(api), "Recognise this public release asset API");
         check(GitHubUpdatePolicy.isReleaseApi(URI.create("https://api.github.com/repos/charlottezlj/TimeHouse/releases/tags/latest-build")), "Recognise the fixed public release tag API");

@@ -23,6 +23,8 @@ public final class FoodLogEntry {
     private final Map<FoodGroup, Integer> grams;
     private final String recipeId;
     private final long epochMillis;
+    private final String photo;
+    private final String estimateBasis;
 
     /**
      * @param label       给人看的名字，如「燕麦牛奶碗」「记一餐 · 黄焖鸡米饭 ×1」
@@ -36,6 +38,13 @@ public final class FoodLogEntry {
 
     public FoodLogEntry(String label, int kcal, int protein, int fiber,
             Map<FoodGroup, Integer> grams, String recipeId, long epochMillis, String mealSlot) {
+        this(label, kcal, protein, fiber, grams, recipeId, epochMillis, mealSlot, "", "");
+    }
+
+    public FoodLogEntry(String label, int kcal, int protein, int fiber, Map<FoodGroup, Integer> grams,
+            String recipeId, long epochMillis, String mealSlot, String photo, String estimateBasis) {
+        this.photo = photo;
+        this.estimateBasis = estimateBasis;
         this.mealSlot = mealSlot == null ? "" : mealSlot;
         this.label = label == null || label.length() == 0 ? "一次记录" : label;
         this.kcal = Math.max(0, kcal);
@@ -64,11 +73,22 @@ public final class FoodLogEntry {
     }
 
     public boolean hasNutrition() {
-        return kcal > 0 || protein > 0 || fiber > 0 || !grams.isEmpty();
+        return !estimateBasis.isEmpty() || kcal > 0 || protein > 0 || fiber > 0 || !grams.isEmpty();
+    }
+
+    public String photo() { return photo; }
+    public String estimateBasis() { return estimateBasis; }
+
+    public boolean canEstimate() {
+        return !photo.isEmpty() || !hasNutrition() || !estimateBasis.isEmpty();
+    }
+
+    public FoodLogEntry withPhoto(String id) {
+        return new FoodLogEntry(label, kcal, protein, fiber, grams, recipeId, epochMillis, mealSlot, id, estimateBasis);
     }
 
     public FoodLogEntry copyForMeal(String slot, long at) {
-        return new FoodLogEntry(label, kcal, protein, fiber, grams, recipeId, at, slot);
+        return new FoodLogEntry(label, kcal, protein, fiber, grams, recipeId, at, slot, "", estimateBasis);
     }
 
     public String label() {
@@ -103,6 +123,7 @@ public final class FoodLogEntry {
 
     /** 一行说明这条记录加了什么，撤销前给用户看清楚要减掉什么。 */
     public String summary() {
+        if (!estimateBasis.isEmpty()) return "约 " + kcal + " kcal";
         StringBuilder builder = new StringBuilder();
         if (kcal > 0) {
             builder.append(kcal).append(" kcal");

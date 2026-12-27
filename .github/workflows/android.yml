@@ -85,7 +85,6 @@ jobs:
           code = int(manifest.get(prefix + 'versionCode')) + run
           assert 0 < code <= 2100000000, 'Android versionCode out of range'
           manifest.set(prefix + 'versionCode', str(code))
-          manifest.set(prefix + 'versionName', manifest.get(prefix + 'versionName') + '+' + str(run))
           tree.write(path, encoding='utf-8', xml_declaration=True)
           PY
 
@@ -131,8 +130,9 @@ jobs:
           version = manifest.get('{http://schemas.android.com/apk/res/android}versionName')
           commit = os.environ['GITHUB_SHA']
           run = os.environ['GITHUB_SERVER_URL'] + '/' + os.environ['GITHUB_REPOSITORY'] + '/actions/runs/' + os.environ['GITHUB_RUN_ID']
+          Path('build/release-title.txt').write_text(f'时光屋 {version}', encoding='utf-8')
           Path('build/cloud-release.md').write_text(
-              f'时光屋 {version} 最新开发构建。\n\n'
+              f'时光屋 {version} 安装包。\n\n'
               f'源码提交：`{commit}`。\n\n'
               f'[通过的检查与构建]({run})。\n\n'
               '无需登录或访问令牌即可下载 `timehouse-debug.apk`，使用原有签名覆盖安装。'
@@ -140,9 +140,9 @@ jobs:
           PY
           if gh release view latest-build >/dev/null 2>&1; then
             gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true
-            gh release edit latest-build --title '时光屋 · 最新开发构建' --notes-file build/cloud-release.md --prerelease
+            gh release edit latest-build --title "$(cat build/release-title.txt)" --notes-file build/cloud-release.md --prerelease
           else
-            gh release create latest-build --target "$GITHUB_SHA" --title '时光屋 · 最新开发构建' --notes-file build/cloud-release.md --prerelease
+            gh release create latest-build --target "$GITHUB_SHA" --title "$(cat build/release-title.txt)" --notes-file build/cloud-release.md --prerelease
           fi
           cp build/review-current/动作复核全量清单.json build/exercise-review-audit.json
           gh release upload latest-build build/timehouse-debug.apk build/timehouse-debug.apk.sha256 build/exercise-review-audit.json --clobber

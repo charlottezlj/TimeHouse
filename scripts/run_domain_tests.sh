@@ -50,6 +50,7 @@ mkdir -p "$OUT"
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.TrainingRoutineTest
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.NutritionPlannerTest
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.MealDraftTest
+"$JAVA" -cp "$OUT" com.restartday.fitness.domain.MealPortionTest
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.DayFoodLogTest
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.DailyGapTest
 "$JAVA" -cp "$OUT" com.restartday.fitness.domain.RecipeSourcesTest
