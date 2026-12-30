@@ -4168,21 +4168,34 @@ public final class MainActivity extends Activity {
         if (dayEstimate != null) {
             meals.addView(dayEstimate, fullButton());
         }
-        if (key.equals(todayKey())) meals.addView(button("查看今日饮食", SURFACE, GREEN, v -> renderFood()), fullButton());
+        if (key.equals(todayKey())) {
+            meals.addView(button("查看今日饮食", SURFACE, GREEN, v -> renderFood()), fullButton());
+        } else if (DayFoodLog.isValidDayKey(key, LocalDate.now())) {
+            meals.addView(button("＋ 补记这天餐食", SURFACE, GREEN, v -> showBackfillMealNote(key)), fullButton());
+        }
         return meals;
     }
 
     private void renderRecordsPreservingScroll() {
+        renderRecordsPreservingScroll(null);
+    }
+
+    private void renderRecordsPreservingScroll(String ensureVisibleDay) {
         final int scrollY = mainScrollView == null ? 0 : mainScrollView.getScrollY();
-        renderRecords();
+        renderRecords(ensureVisibleDay);
         if (mainScrollView != null) {
             mainScrollView.post(() -> mainScrollView.scrollTo(0, scrollY));
         }
     }
 
     private void renderRecords() {
+        renderRecords(null);
+    }
+
+    private void renderRecords(String ensureVisibleDay) {
         boolean entering = !"records".equals(currentTab);
         if (entering) reviewLimit = 10;
+        if (ensureVisibleDay != null) ensureRecordDateVisible(ensureVisibleDay);
         currentTab = "records";
         clear();
         visibleDay = todayKey();
@@ -4220,6 +4233,7 @@ public final class MainActivity extends Activity {
         week.addView(text("本周训练 " + formatDuration(seconds) + "  ·  累计 " + trainingRecords.size() + " 条训练记录",
                 13, Typeface.NORMAL, MUTED));
         content.addView(week);
+        content.addView(button("＋ 补记以前餐食", GREEN_SOFT, GREEN, v -> showBackfillMealNote(offsetDayKey(-1))), fullButton());
         if (inSession) content.addView(button("训练已暂存 · 继续训练", GREEN_SOFT, GREEN, v -> resumeWorkout()), fullButton());
         if (dates.isEmpty()) {
             content.addView(text("记下一餐或完成一组后，可以在这里回看。", 15, Typeface.NORMAL, MUTED));
@@ -4237,8 +4251,12 @@ public final class MainActivity extends Activity {
             content.addView(space(12));
             content.addView(section(key.isEmpty() ? "旧记录 · 日期不详" : key.equals(visibleDay) ? "今天  ·  " + key : key));
             DayFoodLog meals = foodLogs.get(key);
-            if (meals != null && meals.hasRecords()) content.addView(mealsOnDay(key, meals));
+            boolean hasMeals = meals != null && meals.hasRecords();
+            if (hasMeals) content.addView(mealsOnDay(key, meals));
             for (int i : date.getValue()) content.addView(recordCard(i, trainingRecords.get(i)));
+            if (!hasMeals && !key.equals(visibleDay) && DayFoodLog.isValidDayKey(key, LocalDate.now())) {
+                content.addView(button("＋ 补记这天餐食", GREEN_SOFT, GREEN, v -> showBackfillMealNote(key)), fullButton());
+            }
         }
         renderBottomNav();
         if (entering) scrollToTop();
@@ -5231,6 +5249,8 @@ public final class MainActivity extends Activity {
         today.addView(space(14));
         today.addView(button("＋ 记一餐", GREEN, Color.WHITE, v -> showMealNote()), fullButton());
         today.addView(space(8));
+        today.addView(button("补记以前餐食", SURFACE, GREEN, v -> showBackfillMealNote(offsetDayKey(-1))), fullButton());
+        today.addView(space(8));
         today.addView(button("常吃与份量估算", SURFACE, GREEN, v -> renderQuickLog()), fullButton());
         content.addView(today);
         content.addView(space(8));
@@ -5265,6 +5285,30 @@ public final class MainActivity extends Activity {
         editMealNote(todayKey(), -1, null, null);
     }
 
+    private void showBackfillMealNote(String dayKey) {
+        LocalDate today = LocalDate.now();
+        String initial = DayFoodLog.isValidDayKey(dayKey, today) ? dayKey : offsetDayKey(-1);
+        editMealNote(initial, -1, null, null);
+    }
+
+    private void ensureRecordDateVisible(String dayKey) {
+        if (dayKey == null || dayKey.isEmpty()) return;
+        Set<String> allDays = new HashSet<>();
+        for (SessionRecord record : trainingRecords) {
+            allDays.add(recordDay(record));
+        }
+        for (Map.Entry<String, DayFoodLog> e : foodLogs.entrySet()) {
+            if (e.getValue().hasRecords()) allDays.add(e.getKey());
+        }
+        int newerCount = 0;
+        for (String existing : allDays) {
+            if (existing.compareTo(dayKey) > 0) newerCount++;
+        }
+        if (newerCount + 1 > reviewLimit) {
+            reviewLimit = newerCount + 1;
+        }
+    }
+
     /** 最近一次加上按出现频次排的常吃项，同名只展示最近一笔。 */
     private List<FoodLogEntry> mealShortcuts() {
         List<FoodLogEntry> history = new ArrayList<>();
@@ -5297,7 +5341,7 @@ public final class MainActivity extends Activity {
         String day = draft.getString("day");
         if (day == null || day.isEmpty()) return;
         int index = draft.getInt("index", -1);
-        if (index < 0 && !todayKey().equals(day)) return;
+        if (index < 0 && !DayFoodLog.isValidDayKey(day, LocalDate.now())) return;
         FoodLogEntry original = null;
         if (index >= 0) {
             DayFoodLog log = foodLogs.get(day);
@@ -5511,13 +5555,28 @@ public final class MainActivity extends Activity {
 
     private void editMealNote(String dayKey, int index, FoodLogEntry original, Bundle restored) {
         final boolean editing = original != null;
-        final String targetDay = dayKey == null || dayKey.isEmpty() ? todayKey() : dayKey;
+        final LocalDate todayDate = LocalDate.now();
+        final String todayStr = todayDate.toString();
+        String initialDay = dayKey == null || dayKey.isEmpty() ? todayStr : dayKey;
+        if (!editing && !DayFoodLog.isValidDayKey(initialDay, todayDate)) {
+            initialDay = todayStr;
+        }
+        final String targetDay = initialDay;
+        final String[] selectedDay = {initialDay};
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(16), dp(12), dp(16), dp(8));
         String initial = editing && !original.mealSlot().isEmpty() ? original.mealSlot() : currentMealSlot();
         if (restored != null) initial = restored.getString("slot", initial);
         final String[] slot = {initial};
+
+        final TextView dateHeader = !editing ? text("日期 · " + formatMealDayLabel(selectedDay[0]),
+                13, Typeface.BOLD, GREEN) : null;
+        final Button[] dateChips = !editing ? new Button[4] : null;
+        final String[] quickDays = !editing
+                ? new String[]{todayStr, todayDate.minusDays(1).toString(), todayDate.minusDays(2).toString()}
+                : null;
+
         LinearLayout slots = new LinearLayout(this);
         final List<Button> choices = new ArrayList<>();
         for (String value : MEAL_SLOTS) {
@@ -5537,8 +5596,7 @@ public final class MainActivity extends Activity {
             choices.add(choice);
             slots.addView(choice, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
-        form.addView(slots);
-        form.addView(space(12));
+
         EditText input = new EditText(this);
         input.setContentDescription("食物名称");
         input.setHint("食物名称或份量（选填）");
@@ -5553,10 +5611,82 @@ public final class MainActivity extends Activity {
         if (editing && !MealPhotoEstimate.UNNAMED.equals(original.label())) input.setText(original.label());
         if (restored != null) input.setText(restored.getString("label", ""));
         input.setSelection(input.getText().length());
+        MealAttachment attachment = new MealAttachment(selectedDay[0], index, original, input, slot, restored);
+        mealAttachment = attachment;
+
+        final AlertDialog[] dialogRef = {null};
+        final Runnable refreshDateUi = () -> {
+            if (editing) return;
+            attachment.draft.putString("day", selectedDay[0]);
+            dateHeader.setText("日期 · " + formatMealDayLabel(selectedDay[0]));
+            boolean matchedQuick = false;
+            for (int i = 0; i < 3; i++) {
+                boolean active = quickDays[i].equals(selectedDay[0]);
+                if (active) matchedQuick = true;
+                dateChips[i].setSelected(active);
+                styleChip(dateChips[i], active);
+            }
+            dateChips[3].setSelected(!matchedQuick);
+            styleChip(dateChips[3], !matchedQuick);
+            if (dialogRef[0] != null) {
+                dialogRef[0].setTitle(todayStr.equals(selectedDay[0]) ? "记一餐" : "补记餐食 · " + selectedDay[0]);
+            }
+        };
+        final Runnable openCalendar = () -> {
+            LocalDate current = DayFoodLog.isValidDayKey(selectedDay[0], todayDate)
+                    ? LocalDate.parse(selectedDay[0]) : todayDate;
+            android.app.DatePickerDialog picker = new android.app.DatePickerDialog(this,
+                    (view, year, month, dayOfMonth) -> {
+                        String picked = LocalDate.of(year, month + 1, dayOfMonth).toString();
+                        if (!DayFoodLog.isValidDayKey(picked, LocalDate.now())) {
+                            Toast.makeText(this, "不能选择未来的日期", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        selectedDay[0] = picked;
+                        refreshDateUi.run();
+                    }, current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth());
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            long maxMillis = LocalDate.now().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L;
+            long minMillis = LocalDate.of(2000, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli();
+            picker.getDatePicker().setMaxDate(maxMillis);
+            picker.getDatePicker().setMinDate(minMillis);
+            picker.show();
+        };
+
+        if (!editing) {
+            dateHeader.setMinHeight(dp(32));
+            dateHeader.setGravity(Gravity.CENTER_VERTICAL);
+            dateHeader.setOnClickListener(v -> openCalendar.run());
+            form.addView(dateHeader);
+            form.addView(space(4));
+            LinearLayout dateRow = new LinearLayout(this);
+            String[] labels = {"今天", "昨天", "前天", "日历"};
+            for (int i = 0; i < labels.length; i++) {
+                final int pos = i;
+                Button chip = button(labels[i], GREEN_SOFT, GREEN, v -> {
+                    if (pos < 3) {
+                        selectedDay[0] = quickDays[pos];
+                        refreshDateUi.run();
+                    } else {
+                        openCalendar.run();
+                    }
+                });
+                chip.setMinWidth(dp(48));
+                chip.setMinimumWidth(dp(48));
+                chip.setPadding(dp(2), dp(4), dp(2), dp(4));
+                dateChips[i] = chip;
+                if (i > 0) dateRow.addView(space(8), new LinearLayout.LayoutParams(dp(8), 1));
+                dateRow.addView(chip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            }
+            refreshDateUi.run();
+            form.addView(dateRow);
+            form.addView(space(10));
+        }
+
+        form.addView(slots);
+        form.addView(space(12));
         form.addView(input, matchWrap());
         form.addView(space(8));
-        MealAttachment attachment = new MealAttachment(targetDay, index, original, input, slot, restored);
-        mealAttachment = attachment;
         form.addView(attachment.panel);
         final FoodLogEntry[] source = {original};
         boolean lostCopiedSource = false;
@@ -5595,14 +5725,15 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
         String dialogTitle = editing
-                ? ("修改餐食" + (todayKey().equals(targetDay) ? "" : " · " + targetDay))
-                : "记一餐";
+                ? ("修改餐食" + (todayStr.equals(targetDay) ? "" : " · " + targetDay))
+                : (todayStr.equals(selectedDay[0]) ? "记一餐" : "补记餐食 · " + selectedDay[0]);
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(dialogTitle)
                 .setView(scroll)
                 .setNegativeButton("取消", null)
                 .setPositiveButton(editing ? "保存修改" : "记下这餐", null)
                 .create();
+        dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> attachment.close());
         dialog.show();
         Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -5621,7 +5752,9 @@ public final class MainActivity extends Activity {
                 return;
             }
             String beforeSnapshot = foodLogsJson(true);
+            String savedDay;
             if (editing) {
+                savedDay = targetDay;
                 DayFoodLog log = foodLogs.get(targetDay);
                 if (log == null || !log.edit(index, original, slot[0], name, attachment.id)) {
                     dialog.dismiss();
@@ -5630,19 +5763,21 @@ public final class MainActivity extends Activity {
                     return;
                 }
             } else {
-                if (!todayKey().equals(targetDay)) {
-                    dialog.dismiss();
-                    Toast.makeText(this, "日期已变化，请重新记餐", Toast.LENGTH_LONG).show();
-                    renderFood();
+                savedDay = selectedDay[0];
+                LocalDate nowDate = LocalDate.now();
+                if (!DayFoodLog.isValidDayKey(savedDay, nowDate)) {
+                    Toast.makeText(this, "请选择今天或以前的日期", Toast.LENGTH_LONG).show();
                     return;
                 }
-                DayFoodLog log = todayLog();
-                long now = System.currentTimeMillis();
+                DayFoodLog log = logForDay(savedDay);
+                long entryAt = DayFoodLog.entryEpochMillis(savedDay, slot[0], log.entries(),
+                        nowDate, System.currentTimeMillis(), java.time.ZoneId.systemDefault());
                 FoodLogEntry next = attachment.id.isEmpty() && source[0] != null && name.equals(source[0].label())
-                        ? source[0].copyForMeal(slot[0], now)
-                        : FoodLogEntry.note(slot[0], name, now).withPhoto(attachment.id);
+                        ? source[0].copyForMeal(slot[0], entryAt)
+                        : FoodLogEntry.note(slot[0], name, entryAt).withPhoto(attachment.id);
                 if (!log.record(next)) {
-                    Toast.makeText(this, "今天已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
+                    String dayName = nowDate.toString().equals(savedDay) ? "今天" : savedDay;
+                    Toast.makeText(this, dayName + "已达单日 " + DayFoodLog.MAX_ENTRIES + " 笔餐食上限，请先删除旧记录再新增",
                             Toast.LENGTH_LONG).show();
                     return;
                 }
@@ -5653,10 +5788,22 @@ public final class MainActivity extends Activity {
             }
             attachment.saved = true;
             dialog.dismiss();
-            if ("records".equals(currentTab)) renderRecordsPreservingScroll();
-            else if (editing) renderFoodPreservingScroll();
-            else if (!attachment.id.isEmpty()) renderFood(true);
-            else renderFood();
+            boolean isToday = todayKey().equals(savedDay);
+            if ("records".equals(currentTab)) {
+                if (!editing && !isToday) {
+                    Toast.makeText(this, "已补记到 " + savedDay, Toast.LENGTH_SHORT).show();
+                }
+                renderRecordsPreservingScroll(!editing && !isToday ? savedDay : null);
+            } else if (!editing && !isToday) {
+                Toast.makeText(this, "已补记到 " + savedDay + "，已切换到回顾查看", Toast.LENGTH_LONG).show();
+                renderRecords(savedDay);
+            } else if (editing) {
+                renderFoodPreservingScroll();
+            } else if (!attachment.id.isEmpty()) {
+                renderFood(true);
+            } else {
+                renderFood();
+            }
         });
         input.setOnEditorActionListener((v, action, event) ->
                 action == EditorInfo.IME_ACTION_DONE && save.performClick());
@@ -9208,14 +9355,29 @@ public final class MainActivity extends Activity {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date());
     }
 
-    private DayFoodLog todayLog() {
-        String key = todayKey();
+    private String offsetDayKey(int deltaDays) {
+        return LocalDate.now().plusDays(deltaDays).toString();
+    }
+
+    private String formatMealDayLabel(String dayKey) {
+        LocalDate today = LocalDate.now();
+        if (today.toString().equals(dayKey)) return "今天 · " + dayKey;
+        if (today.minusDays(1).toString().equals(dayKey)) return "昨天 · " + dayKey;
+        if (today.minusDays(2).toString().equals(dayKey)) return "前天 · " + dayKey;
+        return dayKey;
+    }
+
+    private DayFoodLog logForDay(String key) {
         DayFoodLog log = foodLogs.get(key);
         if (log == null) {
             log = new DayFoodLog();
             foodLogs.put(key, log);
         }
         return log;
+    }
+
+    private DayFoodLog todayLog() {
+        return logForDay(todayKey());
     }
 
     private boolean isTrainingDayToday() {

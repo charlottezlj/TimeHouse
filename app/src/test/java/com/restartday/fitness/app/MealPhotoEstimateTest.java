@@ -213,6 +213,37 @@ public final class MealPhotoEstimateTest {
         AiAnswer redirectAnswer = AiAnswer.gemini(exact, redirectCandidate);
         check(redirectAnswer.citation(SOURCE).isEmpty(), "domain-only redirect must not match arbitrary URL");
 
+        // Regression test for two text-only breakfast entries: latte (capsule + 250ml milk) and 2 garlic croissants.
+        java.util.List<MealPhotoEstimate.BatchItem> breakfastItems = java.util.Arrays.asList(
+                new MealPhotoEstimate.BatchItem(1, "早餐", "拿铁（一颗胶囊咖啡加一杯250ml牛奶）", false),
+                new MealPhotoEstimate.BatchItem(2, "早餐", "蒜香牛角面包 2 个", false));
+        JSONObject breakfastRaw = new JSONObject().put("meals", new JSONArray()
+                .put(new JSONObject().put("id", 1).put("name", "拿铁")
+                        .put("items", new JSONArray()
+                                .put(new JSONObject().put("food", "胶囊咖啡").put("portion", "一颗胶囊咖啡").put("ml", 40))
+                                .put(new JSONObject().put("food", "全脂牛奶").put("portion", "一杯250ml").put("ml", 250).put("g", 258)))
+                        .put("groups", new JSONObject().put("DAIRY", 250).put("OIL", JSONObject.NULL))
+                        .put("note", "按1颗胶囊浓缩与250ml全脂牛奶估算"))
+                .put(new JSONObject().put("id", 2).put("name", "蒜香牛角面包")
+                        .put("items", new JSONArray()
+                                .put(new JSONObject().put("food", "蒜香牛角面包").put("portion", "2个")
+                                        .put("g", 120).put("kcal100", 406).put("protein100", 8.2).put("fiber100", 2.4)))
+                        .put("groups", new JSONObject().put("GRAIN", 75).put("OIL", 24))
+                        .put("note", "按2个约120g估算")));
+        AiAnswer thinkingWrapped = new AiAnswer("<think>用户要求格式为 {} 或 {\"meals\":[]}。</think>\n"
+                + breakfastRaw.toString());
+        MealPhotoEstimate.BatchRecognition breakfastBatch = new MealPhotoEstimate.BatchRecognition(
+                thinkingWrapped.text, breakfastItems);
+        check(breakfastBatch.meals.size() == 2 && breakfastBatch.incompleteIds.isEmpty()
+                && breakfastBatch.failedIds.isEmpty(), "two breakfast meals should parse cleanly");
+        java.util.Map<Integer, MealPhotoEstimate> breakfastEstimates = breakfastBatch.buildEstimates(null, "");
+        check(breakfastEstimates.size() == 2
+                && breakfastEstimates.get(1).energy.kcal() == 158
+                && breakfastEstimates.get(1).groups.get(com.restartday.fitness.domain.FoodGroup.DAIRY) == 250
+                && breakfastEstimates.get(2).energy.kcal() == 487
+                && breakfastEstimates.get(2).groups.get(com.restartday.fitness.domain.FoodGroup.GRAIN) == 75,
+                "latte with capsule coffee alias, null group key, and croissants should estimate accurately");
+
         System.out.println("MealPhotoEstimateTest: all tests passed");
     }
 }

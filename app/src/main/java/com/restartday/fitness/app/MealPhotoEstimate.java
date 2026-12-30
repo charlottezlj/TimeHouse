@@ -478,6 +478,7 @@ final class MealPhotoEstimate {
         }
         for (Iterator<String> it = values.keys(); it.hasNext();) {
             String key = it.next();
+            if (values.isNull(key)) continue;
             FoodGroup group = FoodGroup.parse(key.trim().toUpperCase(Locale.ROOT), null);
             double grams = number(values, key);
             if (!(grams >= 0 && grams <= 5000)) {

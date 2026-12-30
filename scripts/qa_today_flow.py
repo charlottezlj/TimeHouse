@@ -305,6 +305,18 @@ try:
     tap('回顾')
     check('午餐 · 青菜鸡蛋面' in texts() and any('累计 0 条' in t for t in texts()),
           'Food-only day remains independent')
+    check('＋ 补记以前餐食' in texts(), 'Records screen offers meal backfill entry')
+    tap('＋ 补记以前餐食')
+    tap('晚餐')
+    set_field('食物名称', '煎鸡胸 150g')
+    tap('记下这餐')
+    backfilled = json.loads(prefs()['foodLogs'])
+    check(len(backfilled) == 2 and any(k < day for k in backfilled),
+          'Backfill stores meal under past date without overwriting today')
+    past_day = min(backfilled)
+    check(past_day in texts() and '晚餐 · 煎鸡胸 150g' in texts()
+          and '＋ 补记这天餐食' in texts(),
+          'Backfilled past day renders with its own meal and day-level backfill button')
     old_day = '2020' + day[4:]
     fixture(records=json.dumps(records), foodLogs=json.dumps({day: log[day], old_day: log[day]}))
     tap('回顾')

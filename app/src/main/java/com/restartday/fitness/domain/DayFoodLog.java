@@ -1,5 +1,9 @@
 package com.restartday.fitness.domain;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -249,6 +253,58 @@ public final class DayFoodLog {
         if (id != null && id.length() > 0) {
             recipeIds.add(id);
         }
+    }
+
+    /** 校验可记餐的日期键（yyyy-MM-dd，不能晚于今天，也不能早于 2000 年）。 */
+    public static boolean isValidDayKey(String dayKey, LocalDate today) {
+        if (dayKey == null || today == null || dayKey.length() != 10) return false;
+        try {
+            LocalDate parsed = LocalDate.parse(dayKey);
+            return parsed.toString().equals(dayKey)
+                    && parsed.getYear() >= 2000
+                    && !parsed.isAfter(today);
+        } catch (DateTimeParseException invalid) {
+            return false;
+        }
+    }
+
+    /** 为当日或补记的历史日期生成唯一时间戳；补记落在目标日期对应餐次时段，避免把旧餐排到「最近一餐」前面。 */
+    public static long entryEpochMillis(String dayKey, String mealSlot, List<FoodLogEntry> existing,
+            LocalDate today, long nowMillis, ZoneId zone) {
+        if (today != null && today.toString().equals(dayKey)) {
+            return nowMillis;
+        }
+        LocalDate date = LocalDate.parse(dayKey);
+        LocalTime baseTime;
+        if ("早餐".equals(mealSlot)) {
+            baseTime = LocalTime.of(8, 0);
+        } else if ("午餐".equals(mealSlot)) {
+            baseTime = LocalTime.of(12, 30);
+        } else if ("加餐".equals(mealSlot)) {
+            baseTime = LocalTime.of(15, 30);
+        } else if ("晚餐".equals(mealSlot)) {
+            baseTime = LocalTime.of(19, 0);
+        } else {
+            baseTime = LocalTime.of(12, 0);
+        }
+        ZoneId safeZone = zone == null ? ZoneId.systemDefault() : zone;
+        long candidate = date.atTime(baseTime).atZone(safeZone).toInstant().toEpochMilli();
+        long dayEnd = date.plusDays(1).atStartOfDay(safeZone).toInstant().toEpochMilli() - 1000L;
+        while (hasEpoch(existing, candidate) && candidate + 60_000L <= dayEnd) {
+            candidate += 60_000L;
+        }
+        while (hasEpoch(existing, candidate) && candidate + 1_000L <= dayEnd) {
+            candidate += 1_000L;
+        }
+        return candidate;
+    }
+
+    private static boolean hasEpoch(List<FoodLogEntry> existing, long epochMillis) {
+        if (existing == null) return false;
+        for (FoodLogEntry entry : existing) {
+            if (entry != null && entry.epochMillis() == epochMillis) return true;
+        }
+        return false;
     }
 
     /** 从存档恢复一笔历史（只放回历史，不重复累加总量）。 */

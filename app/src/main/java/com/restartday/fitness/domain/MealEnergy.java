@@ -59,9 +59,15 @@ public final class MealEnergy {
         ALIASES.put("原味酸奶", "全脂原味酸奶");
         ALIASES.put("手冲咖啡", "黑咖啡");
         ALIASES.put("美式咖啡", "黑咖啡");
+        ALIASES.put("美式", "黑咖啡");
         ALIASES.put("冰美式", "黑咖啡");
         ALIASES.put("热美式", "黑咖啡");
         ALIASES.put("清咖", "黑咖啡");
+        ALIASES.put("黑咖", "黑咖啡");
+        ALIASES.put("浓缩咖啡", "黑咖啡");
+        ALIASES.put("意式浓缩", "黑咖啡");
+        ALIASES.put("胶囊咖啡", "黑咖啡");
+        ALIASES.put("咖啡液", "黑咖啡");
         ALIASES.put("白米饭", "熟白米饭");
         ALIASES.put("米饭", "熟白米饭");
         ALIASES.put("煮鸡蛋", "水煮蛋");

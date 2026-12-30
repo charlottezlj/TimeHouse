@@ -21,6 +21,7 @@ public final class DayFoodLogTest {
         test.editAndCopyKeepOrderAndProtectTotals();
         test.dayCountsAndZeroCalorieAliases();
         test.batchReplaceIsOrderIndependentAfterManualEdit();
+        test.backfillDateValidationAndTimestamps();
         System.out.println("DayFoodLogTest: all tests passed");
     }
 
@@ -345,6 +346,37 @@ public final class DayFoodLogTest {
             assertTrue(log.replaceEstimates(list) == 2 && log.grams(FoodGroup.DAIRY) == 50,
                     "净变化为 0 的批量重估不得因处理顺序丢失手调克数，实际 " + log.grams(FoodGroup.DAIRY));
         }
+    }
+
+    private void backfillDateValidationAndTimestamps() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 28);
+        java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
+        assertTrue(DayFoodLog.isValidDayKey("2026-12-28", today), "今天有效");
+        assertTrue(DayFoodLog.isValidDayKey("2026-12-27", today), "昨天有效");
+        assertTrue(DayFoodLog.isValidDayKey("2026-01-01", today), "当年更早日期有效");
+        assertTrue(!DayFoodLog.isValidDayKey("2026-12-29", today), "未来日期必须拒绝");
+        assertTrue(!DayFoodLog.isValidDayKey("1999-12-31", today), "2000 年之前日期应拒绝");
+        assertTrue(!DayFoodLog.isValidDayKey("2026-2-5", today), "非标准 yyyy-MM-dd 格式应拒绝");
+        assertTrue(!DayFoodLog.isValidDayKey("2026-02-30", today), "无效日历日期应拒绝");
+        assertTrue(!DayFoodLog.isValidDayKey("", today) && !DayFoodLog.isValidDayKey(null, today), "空日期应拒绝");
+
+        long now = today.atTime(9, 55).atZone(zone).toInstant().toEpochMilli();
+        assertTrue(DayFoodLog.entryEpochMillis("2026-12-28", "早餐",
+                java.util.Collections.<FoodLogEntry>emptyList(), today, now, zone) == now,
+                "今日记录应使用当前时间戳");
+
+        DayFoodLog yesterday = new DayFoodLog();
+        long firstAt = DayFoodLog.entryEpochMillis("2026-12-27", "早餐", yesterday.entries(), today, now, zone);
+        yesterday.record(FoodLogEntry.note("早餐", "豆浆 250ml", firstAt));
+        long secondAt = DayFoodLog.entryEpochMillis("2026-12-27", "早餐", yesterday.entries(), today, now, zone);
+        yesterday.record(FoodLogEntry.note("早餐", "包子 2 个", secondAt));
+        long dinnerAt = DayFoodLog.entryEpochMillis("2026-12-27", "晚餐", yesterday.entries(), today, now, zone);
+        assertTrue(firstAt < now && secondAt < now && dinnerAt < now, "补记时间戳必须早于今天");
+        assertTrue(secondAt > firstAt && dinnerAt > secondAt, "同日多次补记应有不同且单调时间戳");
+        java.time.LocalDate firstDate = java.time.Instant.ofEpochMilli(firstAt).atZone(zone).toLocalDate();
+        java.time.LocalDate dinnerDate = java.time.Instant.ofEpochMilli(dinnerAt).atZone(zone).toLocalDate();
+        assertTrue(java.time.LocalDate.of(2026, 12, 27).equals(firstDate)
+                && java.time.LocalDate.of(2026, 12, 27).equals(dinnerDate), "补记时间戳应落在目标日期内");
     }
 
     private static void assertTrue(boolean condition, String message) {
